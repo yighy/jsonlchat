@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
             val themePreference by viewModel.themePreference.collectAsState()
             val defaultUser by viewModel.defaultUserName.collectAsState()
             val isMonitoringEnabled by viewModel.isMonitoringEnabled.collectAsState()
+            val isInstantPushEnabled by viewModel.isInstantPushEnabled.collectAsState()
             val maxMessages by viewModel.maxMessages.collectAsState()
             val pollForegroundSec by viewModel.pollForegroundSec.collectAsState()
             val pollBackgroundSec by viewModel.pollBackgroundSec.collectAsState()
@@ -156,6 +157,7 @@ class MainActivity : ComponentActivity() {
                                             currentTheme = themePreference,
                                             maxMessages = maxMessages,
                                             isMonitoringEnabled = isMonitoringEnabled,
+                                            isInstantPushEnabled = isInstantPushEnabled,
                                             pollForegroundSec = pollForegroundSec,
                                             pollBackgroundSec = pollBackgroundSec,
                                             onDefaultUserChanged = { viewModel.setDefaultUserName(it) },
@@ -163,6 +165,7 @@ class MainActivity : ComponentActivity() {
                                             onThemeChanged = { viewModel.setThemePreference(it) },
                                             onMaxMessagesChanged = { viewModel.setMaxMessages(it) },
                                             onMonitoringToggled = { viewModel.setMonitoringEnabled(it) },
+                                            onInstantPushToggled = { viewModel.setInstantPushEnabled(it) },
                                             onPollForegroundChanged = { viewModel.setPollForegroundSec(it) },
                                             onPollBackgroundChanged = { viewModel.setPollBackgroundSec(it) },
                                             onBack = { backStack.removeAt(backStack.size - 1) }

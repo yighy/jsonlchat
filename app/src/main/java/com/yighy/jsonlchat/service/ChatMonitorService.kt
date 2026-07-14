@@ -46,6 +46,7 @@ class ChatMonitorService : Service() {
 
     private val pokeSignal = Channel<Unit>(Channel.CONFLATED)
     @Volatile private var isAppInForeground = false
+    @Volatile private var isInstantPushEnabled = true
     private var pollJob: Job? = null
 
     private val foregroundObserver = object : DefaultLifecycleObserver {
@@ -65,8 +66,20 @@ class ChatMonitorService : Service() {
         }
     }
 
+    // External writers (e.g. a Termux bot appending to a JSONL file) broadcast
+    // ACTION_POKE right after writing so the change shows up immediately
+    // instead of waiting for the next poll tick. Exported on purpose: the
+    // sender is another app, and the worst a rogue broadcast can do is
+    // trigger one extra poll.
+    private val pokeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (isInstantPushEnabled) pokeSignal.trySend(Unit)
+        }
+    }
+
     companion object {
         private const val TAG = "ChatMonitorService"
+        const val ACTION_POKE = "com.yighy.jsonlchat.POKE"
     }
 
     override fun onCreate() {
@@ -85,6 +98,16 @@ class ChatMonitorService : Service() {
             IntentFilter(Intent.ACTION_SCREEN_ON),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
+        ContextCompat.registerReceiver(
+            this,
+            pokeReceiver,
+            IntentFilter(ACTION_POKE),
+            ContextCompat.RECEIVER_EXPORTED
+        )
+
+        serviceScope.launch {
+            settingsRepository.isInstantPushEnabled.collect { isInstantPushEnabled = it }
+        }
 
         serviceScope.launch {
             combine(
@@ -180,6 +203,11 @@ class ChatMonitorService : Service() {
             unregisterReceiver(screenOnReceiver)
         } catch (e: Exception) {
             Log.w(TAG, "Receiver already unregistered")
+        }
+        try {
+            unregisterReceiver(pokeReceiver)
+        } catch (e: Exception) {
+            Log.w(TAG, "Poke receiver already unregistered")
         }
         serviceScope.cancel()
     }

@@ -26,6 +26,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val isMonitoringEnabled: StateFlow<Boolean> = settingsRepository.isMonitoringEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
+    val isInstantPushEnabled: StateFlow<Boolean> = settingsRepository.isInstantPushEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
     val maxMessages: StateFlow<Int?> = settingsRepository.maxMessages
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
@@ -64,6 +67,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setMonitoringEnabled(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepository.setMonitoringEnabled(enabled)
+        }
+    }
+
+    fun setInstantPushEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setInstantPushEnabled(enabled)
         }
     }
 

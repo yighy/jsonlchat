@@ -43,6 +43,7 @@ The app watches the folder and notifies you when a message from someone else app
 - **Scoped folder access (SAF)** — you pick the workspace folder once through the system picker
 - **Notifications with inline reply** — answer directly from the notification shade, full conversation history in the notification
 - **Adaptive polling** — a foreground service checks the folder for changes (configurable: 1–15 s while the app is open, 5–120 s in the background) and never wakes the device from sleep
+- **Instant push** — writers on the same device can broadcast `com.yighy.jsonlchat.POKE` after appending to skip the wait for the next poll tick; can be turned off in Settings
 - **Material 3 Expressive UI** — dynamic color (Material You), light/dark/system theme, themed monochrome icon, list-detail layout on tablets and foldables
 - **Message history cap** — optionally keep only the last N messages per conversation (trimming runs lazily, ~20% past the limit, so appends stay cheap)
 
@@ -62,6 +63,16 @@ printf '{"id":"%s","user":"bot","message":"Hello World!","timestamp":"%s"}\n' \
 ```
 
 Appends of a single line are effectively atomic — no temp file or locking needed.
+
+### Instant push (same-device writers)
+
+Messages normally show up on the next poll tick. If your script runs on the same device (e.g. in [Termux](https://termux.dev/)), it can tell the app to check right away by sending a broadcast after each append:
+
+```bash
+am broadcast -a com.yighy.jsonlchat.POKE -p com.yighy.jsonlchat
+```
+
+The broadcast just triggers an immediate poll — the regular sync intervals keep running as a fallback, so a lost poke only costs one tick of latency. The feature can be toggled in **Settings → Sync frequency → Instant push** (on by default). With instant push doing the heavy lifting, you can raise the poll intervals to save battery.
 
 ### Watching a conversation from a terminal
 
@@ -103,8 +114,8 @@ Without `keystore.properties`, the release build falls back to an unsigned APK.
 
 ## Limitations
 
-- Polling means a few seconds of latency (by design — it's what keeps battery usage negligible)
-- No message editing or deletion from the app (edit the JSONL file directly), for now.
+- Polling means a few seconds of latency (by design — it's what keeps battery usage negligible); same-device writers can avoid it with the [instant push broadcast](#instant-push-same-device-writers)
+- No message editing or deletion from the app (edit the JSONL file directly).
 - Timestamps carry no timezone; ordering across devices in different timezones is best-effort
 
 ## License

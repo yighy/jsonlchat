@@ -38,6 +38,7 @@ class SettingsRepository(private val context: Context) {
         val DEFAULT_USER_NAME = stringPreferencesKey("default_user_name")
         val THEME_PREFERENCE = stringPreferencesKey("theme_preference")
         val MONITORING_ENABLED = booleanPreferencesKey("monitoring_enabled")
+        val INSTANT_PUSH_ENABLED = booleanPreferencesKey("instant_push_enabled")
         val MAX_MESSAGES = intPreferencesKey("max_messages")
         val POLL_FOREGROUND_SEC = intPreferencesKey("poll_foreground_sec")
         val POLL_BACKGROUND_SEC = intPreferencesKey("poll_background_sec")
@@ -57,6 +58,10 @@ class SettingsRepository(private val context: Context) {
 
     val isMonitoringEnabled: Flow<Boolean> = context.dataStore.data.map { preferences ->
         preferences[Keys.MONITORING_ENABLED] ?: true
+    }
+
+    val isInstantPushEnabled: Flow<Boolean> = context.dataStore.data.map { preferences ->
+        preferences[Keys.INSTANT_PUSH_ENABLED] ?: true
     }
 
     val maxMessages: Flow<Int?> = context.dataStore.data.map { preferences ->
@@ -92,6 +97,12 @@ class SettingsRepository(private val context: Context) {
     suspend fun setMonitoringEnabled(enabled: Boolean) {
         context.dataStore.edit { preferences ->
             preferences[Keys.MONITORING_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setInstantPushEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[Keys.INSTANT_PUSH_ENABLED] = enabled
         }
     }
 

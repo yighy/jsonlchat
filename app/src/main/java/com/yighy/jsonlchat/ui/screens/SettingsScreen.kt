@@ -39,6 +39,7 @@ fun SettingsScreen(
     currentTheme: String,
     maxMessages: Int?,
     isMonitoringEnabled: Boolean,
+    isInstantPushEnabled: Boolean,
     pollForegroundSec: Int,
     pollBackgroundSec: Int,
     onDefaultUserChanged: (String) -> Unit,
@@ -46,6 +47,7 @@ fun SettingsScreen(
     onThemeChanged: (SettingsRepository.ThemeConfig) -> Unit,
     onMaxMessagesChanged: (Int?) -> Unit,
     onMonitoringToggled: (Boolean) -> Unit,
+    onInstantPushToggled: (Boolean) -> Unit,
     onPollForegroundChanged: (Int) -> Unit,
     onPollBackgroundChanged: (Int) -> Unit,
     onBack: () -> Unit
@@ -182,6 +184,35 @@ fun SettingsScreen(
                     steps = 22,
                     enabled = isMonitoringEnabled,
                     onValueChangeFinished = { onPollBackgroundChanged((bgValue / 5).roundToInt() * 5) }
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+                HorizontalDivider()
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.instant_push_title),
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                        Text(
+                            stringResource(R.string.instant_push_description),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = isInstantPushEnabled,
+                        onCheckedChange = onInstantPushToggled,
+                        enabled = isMonitoringEnabled
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    stringResource(R.string.instant_push_explanation),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 

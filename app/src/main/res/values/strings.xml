@@ -37,6 +37,9 @@
     <string name="poll_foreground_label">While the app is open</string>
     <string name="poll_background_label">In the background</string>
     <string name="seconds_value">%1$d s</string>
+    <string name="instant_push_title">Instant push</string>
+    <string name="instant_push_description">Refresh immediately when an external app signals a new message.</string>
+    <string name="instant_push_explanation">If an external app sends the broadcast \"com.yighy.jsonlchat.POKE\", the app sync instantly.</string>
     <string name="history_title">Message history</string>
     <string name="max_messages_label">Max messages to keep</string>
     <string name="unlimited">Unlimited</string>
