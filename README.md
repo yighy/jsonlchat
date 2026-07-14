@@ -8,9 +8,9 @@
 </p>
 
 <p align=center>
-<image src="assets/Screenshot_01.png" height="512"/>
-<image src="assets/Screenshot_02.png" height="512"/>
-<image src="assets/Screenshot_03.png" height="512"/>
+<image src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" height="512"/>
+<image src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" height="512"/>
+<image src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" height="512"/>
 
 ---
 
