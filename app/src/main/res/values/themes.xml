@@ -1,6 +1,8 @@
 <resources>
-    <style name="Theme.MyApplication" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#FFFBFE</item>
+    <!-- Painted by the system between launch and the first Compose frame. Kept in sync with
+         SurfaceLight in ui/theme/Color.kt so the app does not flash a different tint. -->
+    <style name="Theme.JsonlChat" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F5FBF6</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>

@@ -1,6 +1,7 @@
 <resources>
-    <style name="Theme.MyApplication" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#1C1B1F</item>
+    <!-- Matches SurfaceDark in ui/theme/Color.kt — see the light variant for why. -->
+    <style name="Theme.JsonlChat" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0F1512</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>

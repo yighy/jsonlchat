@@ -4,12 +4,15 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
@@ -20,18 +23,21 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.yighy.jsonlchat.MainApplication
 import com.yighy.jsonlchat.R
 import com.yighy.jsonlchat.data.SettingsRepository
+import com.yighy.jsonlchat.ui.theme.spacing
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(
     currentDefaultUser: String,
@@ -80,11 +86,14 @@ fun SettingsScreen(
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            LargeTopAppBar(
+            LargeFlexibleTopAppBar(
                 title = { Text(stringResource(R.string.settings_title)) },
                 navigationIcon = {
-                    IconButton(onClick = handleBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.back_button))
+                    IconButton(onClick = handleBack, shapes = IconButtonDefaults.shapes()) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.back_button)
+                        )
                     }
                 },
                 scrollBehavior = scrollBehavior
@@ -96,73 +105,46 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(padding)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = MaterialTheme.spacing.large)
+                .padding(bottom = MaterialTheme.spacing.section),
+            verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraLarge)
         ) {
-            // Theme
-            SettingsCard(icon = Icons.Rounded.Palette, title = stringResource(R.string.theme_title)) {
-                val options = listOf(
-                    SettingsRepository.ThemeConfig.SYSTEM to stringResource(R.string.theme_system),
-                    SettingsRepository.ThemeConfig.LIGHT to stringResource(R.string.theme_light),
-                    SettingsRepository.ThemeConfig.DARK to stringResource(R.string.theme_dark)
-                )
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    options.forEachIndexed { index, (config, label) ->
-                        SegmentedButton(
-                            selected = currentTheme == config.name,
-                            onClick = { onThemeChanged(config) },
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size)
-                        ) {
-                            Text(label)
-                        }
-                    }
-                }
+            SettingsSection(icon = Icons.Rounded.Palette, title = stringResource(R.string.theme_title)) {
+                ThemeChooser(currentTheme = currentTheme, onThemeChanged = onThemeChanged)
             }
 
-            // Workspace
-            SettingsCard(icon = Icons.Rounded.Folder, title = stringResource(R.string.workspace_title)) {
-                Text(
-                    text = workspaceName,
-                    style = MaterialTheme.typography.bodyLarge
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                FilledTonalButton(
+            SettingsSection(icon = Icons.Rounded.Folder, title = stringResource(R.string.workspace_title)) {
+                ListItem(
                     onClick = { folderPicker.launch(null) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(stringResource(R.string.change_workspace))
-                }
+                    shapes = groupedListItemShapes(0, 1),
+                    colors = groupedListItemColors(),
+                    supportingContent = { Text(workspaceName) },
+                    trailingContent = {
+                        Icon(Icons.Rounded.Folder, contentDescription = null)
+                    },
+                    content = { Text(stringResource(R.string.change_workspace)) }
+                )
             }
 
-            // Monitoring & sync frequency
-            SettingsCard(icon = Icons.Rounded.Sync, title = stringResource(R.string.sync_title)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.monitoring_title),
-                            style = MaterialTheme.typography.bodyLarge
-                        )
-                        Text(
-                            stringResource(R.string.monitoring_description),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = isMonitoringEnabled,
-                        onCheckedChange = onMonitoringToggled
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(20.dp))
+            SettingsSection(icon = Icons.Rounded.Sync, title = stringResource(R.string.sync_title)) {
+                ListItem(
+                    checked = isMonitoringEnabled,
+                    onCheckedChange = onMonitoringToggled,
+                    shapes = groupedListItemShapes(0, 4),
+                    colors = groupedListItemColors(),
+                    supportingContent = { Text(stringResource(R.string.monitoring_description)) },
+                    // The row itself is the toggle target, so the switch only mirrors state.
+                    trailingContent = { Switch(checked = isMonitoringEnabled, onCheckedChange = null) },
+                    content = { Text(stringResource(R.string.monitoring_title)) }
+                )
 
                 var fgValue by remember(pollForegroundSec) { mutableFloatStateOf(pollForegroundSec.toFloat()) }
-                SliderLabel(
+                SliderRow(
+                    index = 1,
+                    count = 4,
                     label = stringResource(R.string.poll_foreground_label),
-                    value = stringResource(R.string.seconds_value, fgValue.roundToInt())
-                )
-                Slider(
-                    value = fgValue,
+                    value = stringResource(R.string.seconds_value, fgValue.roundToInt()),
+                    sliderValue = fgValue,
                     onValueChange = { fgValue = it },
                     valueRange = 1f..15f,
                     steps = 13,
@@ -170,15 +152,13 @@ fun SettingsScreen(
                     onValueChangeFinished = { onPollForegroundChanged(fgValue.roundToInt()) }
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
-
                 var bgValue by remember(pollBackgroundSec) { mutableFloatStateOf(pollBackgroundSec.toFloat()) }
-                SliderLabel(
+                SliderRow(
+                    index = 2,
+                    count = 4,
                     label = stringResource(R.string.poll_background_label),
-                    value = stringResource(R.string.seconds_value, (bgValue / 5).roundToInt() * 5)
-                )
-                Slider(
-                    value = bgValue,
+                    value = stringResource(R.string.seconds_value, (bgValue / 5).roundToInt() * 5),
+                    sliderValue = bgValue,
                     onValueChange = { bgValue = it },
                     valueRange = 5f..120f,
                     steps = 22,
@@ -186,38 +166,36 @@ fun SettingsScreen(
                     onValueChangeFinished = { onPollBackgroundChanged((bgValue / 5).roundToInt() * 5) }
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
-                HorizontalDivider()
-                Spacer(modifier = Modifier.height(16.dp))
+                ListItem(
+                    checked = isInstantPushEnabled,
+                    onCheckedChange = onInstantPushToggled,
+                    enabled = isMonitoringEnabled,
+                    shapes = groupedListItemShapes(3, 4),
+                    colors = groupedListItemColors(),
+                    supportingContent = { Text(stringResource(R.string.instant_push_description)) },
+                    trailingContent = {
+                        Switch(
+                            checked = isInstantPushEnabled,
+                            onCheckedChange = null,
+                            enabled = isMonitoringEnabled
+                        )
+                    },
+                    content = { Text(stringResource(R.string.instant_push_title)) }
+                )
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.instant_push_title),
-                            style = MaterialTheme.typography.bodyLarge
-                        )
-                        Text(
-                            stringResource(R.string.instant_push_description),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = isInstantPushEnabled,
-                        onCheckedChange = onInstantPushToggled,
-                        enabled = isMonitoringEnabled
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     stringResource(R.string.instant_push_explanation),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(
+                        start = MaterialTheme.spacing.large,
+                        end = MaterialTheme.spacing.large,
+                        top = MaterialTheme.spacing.medium
+                    )
                 )
             }
 
-            // Message history
-            SettingsCard(icon = Icons.Rounded.History, title = stringResource(R.string.history_title)) {
+            SettingsSection(icon = Icons.Rounded.History, title = stringResource(R.string.history_title)) {
                 var textFieldValue by remember(maxMessages) {
                     mutableStateOf(maxMessages?.toString() ?: "")
                 }
@@ -235,6 +213,7 @@ fun SettingsScreen(
                     label = { Text(stringResource(R.string.max_messages_label)) },
                     placeholder = { Text(stringResource(R.string.unlimited)) },
                     modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     supportingText = {
@@ -246,8 +225,7 @@ fun SettingsScreen(
                 )
             }
 
-            // Identity
-            SettingsCard(icon = Icons.Rounded.Person, title = stringResource(R.string.identity_title)) {
+            SettingsSection(icon = Icons.Rounded.Person, title = stringResource(R.string.identity_title)) {
                 OutlinedTextField(
                     value = userName,
                     onValueChange = {
@@ -258,13 +236,13 @@ fun SettingsScreen(
                     },
                     label = { Text(stringResource(R.string.default_sender_label)) },
                     modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
                     singleLine = true,
                     isError = userName.isBlank()
                 )
             }
 
-            // About
-            SettingsCard(icon = Icons.Rounded.Info, title = stringResource(R.string.about_title)) {
+            SettingsSection(icon = Icons.Rounded.Info, title = stringResource(R.string.about_title)) {
                 val appVersion = remember {
                     try {
                         context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "?"
@@ -272,66 +250,180 @@ fun SettingsScreen(
                         "?"
                     }
                 }
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = stringResource(R.string.version_label),
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = appVersion,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-                Spacer(modifier = Modifier.height(8.dp))
-                FilledTonalButton(
-                     onClick = { uriHandler.openUri("https://github.com/yighy/jsonlchat") },
-                     modifier = Modifier.fillMaxWidth()
-                 ) {
-                     Text(stringResource(R.string.source_code))
-                 }
+                val uriHandler = LocalUriHandler.current
+
+                ListItem(
+                    shapes = groupedListItemShapes(0, 2),
+                    colors = groupedListItemColors(),
+                    trailingContent = {
+                        Text(appVersion, style = MaterialTheme.typography.labelLargeEmphasized)
+                    },
+                    content = { Text(stringResource(R.string.version_label)) }
+                )
+                ListItem(
+                    onClick = { uriHandler.openUri("https://github.com/yighy/jsonlchat") },
+                    shapes = groupedListItemShapes(1, 2),
+                    colors = groupedListItemColors(),
+                    trailingContent = {
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null)
+                    },
+                    content = { Text(stringResource(R.string.source_code)) }
+                )
             }
         }
     }
 }
 
+/**
+ * Theme picker built from a [ButtonGroup] of toggle buttons: the pressed option swells and
+ * squeezes its neighbours, which is the expressive successor to the flat segmented row.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SettingsCard(
+private fun ThemeChooser(
+    currentTheme: String,
+    onThemeChanged: (SettingsRepository.ThemeConfig) -> Unit
+) {
+    val options = listOf(
+        SettingsRepository.ThemeConfig.SYSTEM to stringResource(R.string.theme_system),
+        SettingsRepository.ThemeConfig.LIGHT to stringResource(R.string.theme_light),
+        SettingsRepository.ThemeConfig.DARK to stringResource(R.string.theme_dark)
+    )
+    val interactionSources = remember { List(options.size) { MutableInteractionSource() } }
+
+    ButtonGroup(
+        overflowIndicator = {},
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        options.forEachIndexed { index, (config, label) ->
+            customItem(
+                buttonGroupContent = {
+                    ToggleButton(
+                        checked = currentTheme == config.name,
+                        onCheckedChange = { onThemeChanged(config) },
+                        shapes = when (index) {
+                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                            options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                        },
+                        interactionSource = interactionSources[index],
+                        modifier = Modifier
+                            .weight(1f)
+                            .animateWidth(interactionSources[index])
+                    ) {
+                        Text(label, maxLines = 1)
+                    }
+                },
+                // Three short labels always fit, so the group never overflows; the menu
+                // entry exists only to satisfy the DSL.
+                menuContent = {
+                    DropdownMenuItem(text = { Text(label) }, onClick = { onThemeChanged(config) })
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsSection(
     icon: ImageVector,
     title: String,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-    ) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(title, style = MaterialTheme.typography.titleMedium)
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-            content()
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(
+                start = MaterialTheme.spacing.large,
+                bottom = MaterialTheme.spacing.medium
+            )
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(MaterialTheme.spacing.small))
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                color = MaterialTheme.colorScheme.primary
+            )
         }
+        content()
     }
 }
 
 @Composable
-private fun SliderLabel(label: String, value: String) {
-    Row(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary
-        )
+private fun SliderRow(
+    index: Int,
+    count: Int,
+    label: String,
+    value: String,
+    sliderValue: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    enabled: Boolean,
+    onValueChangeFinished: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = groupedShape(index, count),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(
+                horizontal = MaterialTheme.spacing.large,
+                vertical = MaterialTheme.spacing.medium
+            )
+        ) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.labelLargeEmphasized,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Slider(
+                value = sliderValue,
+                onValueChange = onValueChange,
+                valueRange = valueRange,
+                steps = steps,
+                enabled = enabled,
+                onValueChangeFinished = onValueChangeFinished
+            )
+        }
     }
 }
+
+/**
+ * Corner treatment for a row at [index] in a group of [count]: the outer edges of the group
+ * keep the full radius while the seams between rows tighten, so a section reads as one
+ * container split into slats.
+ */
+@Composable
+private fun groupedShape(index: Int, count: Int): Shape {
+    val outer = 20.dp
+    val seam = 6.dp
+    return RoundedCornerShape(
+        topStart = if (index == 0) outer else seam,
+        topEnd = if (index == 0) outer else seam,
+        bottomStart = if (index == count - 1) outer else seam,
+        bottomEnd = if (index == count - 1) outer else seam
+    )
+}
+
+@Composable
+private fun groupedListItemShapes(index: Int, count: Int): ListItemShapes =
+    ListItemDefaults.shapes(shape = groupedShape(index, count))
+
+@Composable
+private fun groupedListItemColors(): ListItemColors =
+    ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)

@@ -1,34 +1,13 @@
 package com.yighy.jsonlchat.ui.theme
 
 import androidx.compose.material3.Typography
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
 
-// Set of Material typography styles to start with
-val Typography = Typography(
-    bodyLarge = TextStyle(
-        fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
-        letterSpacing = 0.5.sp
-    )
-    /* Other default text styles to override
-    titleLarge = TextStyle(
-        fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.Normal,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        letterSpacing = 0.sp
-    ),
-    labelSmall = TextStyle(
-        fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.5.sp
-    )
-    */
-)
+// The M3 Expressive type scale — 15 baseline styles plus the 15 emphasized variants that
+// carry the heavier weight used for selected states, unread content and primary actions —
+// already ships as the default `Typography()`. Overriding individual styles by hand (as
+// this file used to do for bodyLarge) only restates the defaults while risking drift from
+// the spec, so the scale is taken wholesale.
+//
+// Roboto stays: it is the Material typeface, and MD3 only expects a swap when a product
+// deliberately customises the type scale.
+val Typography = Typography()

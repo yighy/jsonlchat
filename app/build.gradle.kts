@@ -75,6 +75,9 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.documentfile)
+    // Pulled in transitively by material3, but the expressive shape morphing below imports
+    // androidx.graphics.shapes directly, so it is declared here on purpose.
+    implementation(libs.androidx.graphics.shapes)
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.navigation3.runtime)
     implementation(libs.androidx.navigation3.ui)

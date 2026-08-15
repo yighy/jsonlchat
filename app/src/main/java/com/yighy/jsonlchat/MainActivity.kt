@@ -10,9 +10,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material3.*
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.layout.AnimatedPane
@@ -23,6 +29,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
 import com.yighy.jsonlchat.service.ChatMonitorService
@@ -31,7 +38,9 @@ import com.yighy.jsonlchat.ui.screens.ChannelListScreen
 import com.yighy.jsonlchat.ui.screens.ChatScreen
 import com.yighy.jsonlchat.ui.screens.SettingsScreen
 import com.yighy.jsonlchat.ui.screens.SetupScreen
-import com.yighy.jsonlchat.ui.theme.MyApplicationTheme
+import com.yighy.jsonlchat.ui.components.MorphingHero
+import com.yighy.jsonlchat.ui.theme.JsonlChatTheme
+import com.yighy.jsonlchat.ui.theme.spacing
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -80,7 +89,7 @@ class MainActivity : ComponentActivity() {
                 else -> androidx.compose.foundation.isSystemInDarkTheme()
             }
 
-            MyApplicationTheme(darkTheme = isDarkTheme) {
+            JsonlChatTheme(darkTheme = isDarkTheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -195,6 +204,10 @@ fun AdaptiveChat(
     val navigator = rememberListDetailPaneScaffoldNavigator<String>()
     val scope = rememberCoroutineScope()
 
+    // The detail pane's content key is "<uri>\n<name>"; the list pane only needs the uri so it
+    // can mark the open conversation as selected when both panes are visible.
+    val selectedChannelUri = navigator.currentDestination?.contentKey?.substringBefore("\n")
+
     NavigableListDetailPaneScaffold(
         navigator = navigator,
         listPane = {
@@ -203,6 +216,7 @@ fun AdaptiveChat(
                     workspaceUri = workspaceUri,
                     isMonitoringEnabled = isMonitoringEnabled,
                     fileChanges = fileChanges,
+                    selectedChannelUri = selectedChannelUri,
                     onMonitoringToggled = onMonitoringToggled,
                     onWorkspaceSelected = onWorkspaceSelected,
                     onChannelClick = { channel ->
@@ -236,11 +250,44 @@ fun AdaptiveChat(
                         }
                     )
                 } else {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(stringResource(R.string.select_conversation_placeholder), style = MaterialTheme.typography.bodyLarge)
-                    }
+                    EmptyDetailPane()
                 }
             }
         }
     )
+}
+
+/**
+ * Shown in the detail pane on tablets and unfolded devices before a conversation is picked.
+ * The pane is large and permanently visible there, so it gets the same expressive treatment
+ * as the empty states rather than a bare line of text.
+ */
+@Composable
+private fun EmptyDetailPane() {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(MaterialTheme.spacing.section),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        MorphingHero(
+            icon = Icons.Rounded.Forum,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(MaterialTheme.spacing.extraLarge))
+        Text(
+            text = stringResource(R.string.select_conversation_placeholder),
+            style = MaterialTheme.typography.headlineSmallEmphasized,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(MaterialTheme.spacing.small))
+        Text(
+            text = stringResource(R.string.select_conversation_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 }
