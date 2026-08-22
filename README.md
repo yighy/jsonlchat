@@ -14,13 +14,13 @@
 
 ---
 
-## 💡 Overview
+## Overview
 
 A minimal Android chat app where **conversations are plain JSONL files** in a folder you choose. Anything that can append a line of JSON to a file can talk to you: a script, an AI agent, a cron job, another device through a synced folder (Syncthing, Nextcloud…).
 
 No account, no server, no network permission. Just files.
 
-## 🎯 How it works
+## How it works
 
 Each conversation is a `.jsonl` file ([JSON Lines](https://jsonlines.org/)) in your workspace folder — one message object per line:
 
@@ -38,7 +38,7 @@ Each conversation is a `.jsonl` file ([JSON Lines](https://jsonlines.org/)) in y
 
 The app watches the folder and notifies you when a message from someone else appears. To reply from another program, **append one line** — that's the whole protocol.
 
-## ✨ Features
+## Features
 
 - **Scoped folder access (SAF)** — you pick the workspace folder once through the system picker
 - **Notifications with inline reply** — answer directly from the notification shade, full conversation history in the notification
@@ -80,7 +80,7 @@ The broadcast just triggers an immediate poll — the regular sync intervals kee
 tail -f general.jsonl | jq -r '"\(.user): \(.message)"'
 ```
 
-## 🛠️ Building
+## Building
 
 Requirements: JDK 17+, Android SDK 37.
 
@@ -105,7 +105,7 @@ Then:
 
 Without `keystore.properties`, the release build falls back to an unsigned APK.
 
-## 👩‍💻 Tech Stack
+## Tech Stack
 
 - Kotlin, Jetpack Compose (Material 3 Expressive), Navigation 3, adaptive layouts
 - DataStore for preferences, kotlinx-serialization for the message format
