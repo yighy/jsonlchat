@@ -1,1 +1,0 @@
-Chat app where conversations are plain JSONL files in a folder you pick

@@ -1,7 +1,0 @@
-First public release.
-
-* Conversations as plain JSONL files in a folder you pick (SAF)
-* Notifications with inline reply and conversation history
-* Adaptive polling foreground service with configurable intervals
-* Material 3 Expressive UI: dynamic color, light/dark theme, adaptive layouts
-* Optional message history cap per conversation
