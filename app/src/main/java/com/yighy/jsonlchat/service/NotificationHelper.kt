@@ -9,131 +9,121 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import com.yighy.jsonlchat.MainActivity
+import com.yighy.jsonlchat.R
+import com.yighy.jsonlchat.model.Message
+import com.yighy.jsonlchat.model.ScriptFailure
+import com.yighy.jsonlchat.ui.components.describe
 
 object NotificationHelper {
-    const val SERVICE_CHANNEL_ID = "chat_monitor_service"
-    const val MESSAGE_CHANNEL_ID = "new_messages"
-    const val SERVICE_NOTIFICATION_ID = 1
     const val REMOTE_INPUT_RESULT_KEY = "reply_text"
+    private const val MESSAGE_CHANNEL_ID = "new_messages"
+    private const val FAILURE_CHANNEL_ID = "script_failures"
 
-    // Keep track of MessagingStyle per channel to show history
-    private val activeMessagingStyles = mutableMapOf<Int, NotificationCompat.MessagingStyle>()
+    /** Channel of the foreground service the app had until 0.5.0. */
+    private const val OLD_SERVICE_CHANNEL_ID = "chat_monitor_service"
 
-    fun createNotificationChannels(context: Context) {
-        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        
-        val serviceChannel = NotificationChannel(
-            SERVICE_CHANNEL_ID,
-            "Chat Monitor Service",
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
-            description = "Channel for background chat monitoring service"
+    private const val FAILURE_TAG = "failure"
+
+    private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
+
+    fun createChannels(context: Context) {
+        manager(context).apply {
+            createNotificationChannel(
+                NotificationChannel(
+                    MESSAGE_CHANNEL_ID,
+                    context.getString(R.string.notification_channel_messages),
+                    NotificationManager.IMPORTANCE_HIGH
+                )
+            )
+            createNotificationChannel(
+                NotificationChannel(
+                    FAILURE_CHANNEL_ID,
+                    context.getString(R.string.notification_channel_failures),
+                    NotificationManager.IMPORTANCE_DEFAULT
+                )
+            )
+            deleteNotificationChannel(OLD_SERVICE_CHANNEL_ID)
         }
-
-        val messageChannel = NotificationChannel(
-            MESSAGE_CHANNEL_ID,
-            "New Messages",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Channel for incoming chat messages"
-        }
-
-        notificationManager.createNotificationChannel(serviceChannel)
-        notificationManager.createNotificationChannel(messageChannel)
     }
 
-    fun buildServiceNotification(context: Context) = NotificationCompat.Builder(context, SERVICE_CHANNEL_ID)
-        .setContentTitle("JSONL Chat is active")
-        .setContentText("Monitoring your workspace for updates.")
-        .setSmallIcon(android.R.drawable.stat_notify_chat)
-        .setOngoing(true)
-        .setCategory(NotificationCompat.CATEGORY_SERVICE)
-        .build()
-
-    fun showMessageNotification(
-        context: Context,
-        channelName: String,
-        channelUri: String,
-        sender: String,
-        message: String,
-        notificationId: Int
-    ) {
-        val userPerson = Person.Builder()
-            .setName("You")
-            .build()
-
-        val senderPerson = Person.Builder()
-            .setName(sender)
-            .build()
-
-        // Get or create MessagingStyle for this channel
-        val messagingStyle = activeMessagingStyles.getOrPut(notificationId) {
-            NotificationCompat.MessagingStyle(userPerson)
-                .setConversationTitle(channelName)
-                .setGroupConversation(true)
+    fun showMessages(context: Context, channelName: String, channelUri: String, messages: List<Message>) {
+        if (messages.isEmpty()) return
+        val id = channelUri.hashCode()
+        // Taken from the notification on screen rather than from memory: the process may have
+        // been stopped since the previous message.
+        val style = manager(context).activeNotifications
+            .firstOrNull { it.id == id && it.tag == null }
+            ?.let { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it.notification) }
+            ?: NotificationCompat.MessagingStyle(
+                Person.Builder().setName(context.getString(R.string.you)).build()
+            ).setConversationTitle(channelName).setGroupConversation(true)
+        for (message in messages) {
+            style.addMessage(
+                message.message,
+                System.currentTimeMillis(),
+                Person.Builder().setName(message.user).build()
+            )
         }
 
-        // Add the new message to history
-        messagingStyle.addMessage(message, System.currentTimeMillis(), senderPerson)
-
-        val replyIntent = Intent(context, ReplyReceiver::class.java).apply {
-            putExtra("channelUri", channelUri)
-            putExtra("channelName", channelName)
-        }
-        
-        val replyPendingIntent = PendingIntent.getBroadcast(
+        val replyIntent = PendingIntent.getBroadcast(
             context,
-            notificationId,
-            replyIntent,
+            id,
+            Intent(context, ReplyReceiver::class.java)
+                .putExtra("channelUri", channelUri)
+                .putExtra("channelName", channelName),
+            // Mutable: the system adds the typed text to it
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
         )
-
-        val remoteInput = RemoteInput.Builder(REMOTE_INPUT_RESULT_KEY).run {
-            setLabel("Reply to $sender...")
-            build()
-        }
-
-        val action = NotificationCompat.Action.Builder(
+        val reply = NotificationCompat.Action.Builder(
             android.R.drawable.ic_menu_send,
-            "Reply",
-            replyPendingIntent
-        ).addRemoteInput(remoteInput).build()
+            context.getString(R.string.notification_reply),
+            replyIntent
+        ).addRemoteInput(
+            RemoteInput.Builder(REMOTE_INPUT_RESULT_KEY)
+                .setLabel(context.getString(R.string.message_placeholder))
+                .build()
+        ).build()
 
-        val mainIntent = Intent(context, MainActivity::class.java).apply {
-            putExtra("channelPath", channelUri)
-            putExtra("channelName", channelName)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val mainPendingIntent = PendingIntent.getActivity(
+        val notification = NotificationCompat.Builder(context, MESSAGE_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setStyle(style)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(openChat(context, channelName, channelUri))
+            .addAction(reply)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .build()
+        manager(context).notify(id, notification)
+    }
+
+    /** Tells that a message got no answer, when the user is not there to see it in the chat. */
+    fun showFailure(context: Context, channelName: String, channelUri: String, failure: ScriptFailure) {
+        val text = failure.describe(context)
+        val notification = NotificationCompat.Builder(context, FAILURE_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setContentTitle(context.getString(R.string.failure_notification_title, channelName))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .setContentIntent(openChat(context, channelName, channelUri))
+            .build()
+        manager(context).notify(FAILURE_TAG, channelUri.hashCode(), notification)
+    }
+
+    private fun openChat(context: Context, channelName: String, channelUri: String): PendingIntent =
+        PendingIntent.getActivity(
             context,
-            notificationId, // Unique ID for PendingIntent
-            mainIntent,
+            channelUri.hashCode(),
+            Intent(context, MainActivity::class.java)
+                .putExtra("channelPath", channelUri)
+                .putExtra("channelName", channelName)
+                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val builder = NotificationCompat.Builder(context, MESSAGE_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setStyle(messagingStyle)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .setContentIntent(mainPendingIntent)
-            .addAction(action)
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-
-        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        notificationManager.notify(notificationId, builder.build())
-    }
-
-    /**
-     * Call this when the user replies or the conversation is seen to clear history
-     */
-    fun clearMessageHistory(notificationId: Int) {
-        activeMessagingStyles.remove(notificationId)
-    }
-
-    fun dismissNotification(context: Context, notificationId: Int) {
-        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        notificationManager.cancel(notificationId)
-        clearMessageHistory(notificationId)
+    /** Removes what is shown about a conversation, once it is open or answered. */
+    fun dismiss(context: Context, channelUri: String) {
+        manager(context).cancel(channelUri.hashCode())
+        manager(context).cancel(FAILURE_TAG, channelUri.hashCode())
     }
 }

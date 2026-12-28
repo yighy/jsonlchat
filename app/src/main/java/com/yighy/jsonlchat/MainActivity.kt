@@ -10,6 +10,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -22,7 +27,10 @@ import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material3.*
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.layout.AnimatedPane
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
+import androidx.compose.material3.adaptive.layout.PaneScaffoldDirective
+import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.material3.adaptive.navigation.NavigableListDetailPaneScaffold
 import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
 import androidx.compose.runtime.*
@@ -30,12 +38,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
-import com.yighy.jsonlchat.service.ChatMonitorService
 import com.yighy.jsonlchat.ui.navigation.Route
 import com.yighy.jsonlchat.ui.screens.ChannelListScreen
 import com.yighy.jsonlchat.ui.screens.ChatScreen
+import com.yighy.jsonlchat.ui.screens.ScriptScreen
 import com.yighy.jsonlchat.ui.screens.SettingsScreen
 import com.yighy.jsonlchat.ui.screens.SetupScreen
 import com.yighy.jsonlchat.ui.components.MorphingHero
@@ -53,7 +62,7 @@ class MainActivity : ComponentActivity() {
         intentFlow.value = intent
     }
 
-    @OptIn(ExperimentalMaterial3AdaptiveApi::class)
+    @OptIn(ExperimentalMaterial3AdaptiveApi::class, ExperimentalMaterial3ExpressiveApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         intentFlow.value = intent
@@ -71,17 +80,7 @@ class MainActivity : ComponentActivity() {
             val isInstantPushEnabled by viewModel.isInstantPushEnabled.collectAsState()
             val maxMessages by viewModel.maxMessages.collectAsState()
             val pollForegroundSec by viewModel.pollForegroundSec.collectAsState()
-            val pollBackgroundSec by viewModel.pollBackgroundSec.collectAsState()
             val incomingIntent by intentFlow.collectAsState()
-
-            LaunchedEffect(workspaceUri, isMonitoringEnabled) {
-                val intent = Intent(this@MainActivity, ChatMonitorService::class.java)
-                if (workspaceUri != null && isMonitoringEnabled) {
-                    startForegroundService(intent)
-                } else {
-                    stopService(intent)
-                }
-            }
 
             val isDarkTheme = when (themePreference) {
                 "DARK" -> true
@@ -98,6 +97,8 @@ class MainActivity : ComponentActivity() {
 
                     LaunchedEffect(workspaceUri) {
                         if (workspaceUri == null) {
+                            // It is null as well for as long as the settings have not been read
+                            if (viewModel.hasWorkspace()) return@LaunchedEffect
                             if (backStack.isEmpty() || backStack.last() != Route.Setup) {
                                 backStack.clear()
                                 backStack.add(Route.Setup)
@@ -127,7 +128,18 @@ class MainActivity : ComponentActivity() {
                     }
 
                     if (backStack.isNotEmpty()) {
+                        // A screen opened on top comes from the right and pushes the former aside
+                        val slide = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+                        val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+                        val back = (slideInHorizontally(slide) { -it / 4 } + fadeIn(fade)) togetherWith
+                            (slideOutHorizontally(slide) { it } + fadeOut(fade))
                         NavDisplay(
+                            transitionSpec = {
+                                (slideInHorizontally(slide) { it } + fadeIn(fade)) togetherWith
+                                    (slideOutHorizontally(slide) { -it / 4 } + fadeOut(fade))
+                            },
+                            popTransitionSpec = { back },
+                            predictivePopTransitionSpec = { back },
                             modifier = Modifier.fillMaxSize().imePadding(),
                             backStack = backStack,
                             onBack = { if (backStack.size > 1) backStack.removeAt(backStack.size - 1) },
@@ -143,9 +155,9 @@ class MainActivity : ComponentActivity() {
                                             isMonitoringEnabled = isMonitoringEnabled,
                                             defaultUser = defaultUser,
                                             fileChanges = viewModel.fileChanges,
-                                            onMonitoringToggled = { viewModel.setMonitoringEnabled(it) },
                                             onWorkspaceSelected = { viewModel.selectWorkspace(it) },
-                                            onSettingsClick = { backStack.add(Route.Settings) }
+                                            onSettingsClick = { backStack.add(Route.Settings) },
+                                            onScriptClick = { name, uri -> backStack.add(Route.Script(name, uri)) }
                                         )
                                     }
 
@@ -155,7 +167,18 @@ class MainActivity : ComponentActivity() {
                                             channelUri = route.channelUri,
                                             defaultUser = defaultUser,
                                             fileChanges = viewModel.fileChanges,
+                                            onScriptClick = {
+                                                backStack.add(Route.Script(route.channelName, route.channelUri))
+                                            },
                                             onBack = { backStack.removeAt(backStack.size - 1) }
+                                        )
+                                    }
+
+                                    is Route.Script -> NavEntry(route) {
+                                        ScriptScreen(
+                                            channelName = route.channelName,
+                                            channelUri = route.channelUri,
+                                            onBack = { backStack.remove(route) }
                                         )
                                     }
 
@@ -168,7 +191,6 @@ class MainActivity : ComponentActivity() {
                                             isMonitoringEnabled = isMonitoringEnabled,
                                             isInstantPushEnabled = isInstantPushEnabled,
                                             pollForegroundSec = pollForegroundSec,
-                                            pollBackgroundSec = pollBackgroundSec,
                                             onDefaultUserChanged = { viewModel.setDefaultUserName(it) },
                                             onWorkspaceSelected = { viewModel.selectWorkspace(it) },
                                             onThemeChanged = { viewModel.setThemePreference(it) },
@@ -176,7 +198,6 @@ class MainActivity : ComponentActivity() {
                                             onMonitoringToggled = { viewModel.setMonitoringEnabled(it) },
                                             onInstantPushToggled = { viewModel.setInstantPushEnabled(it) },
                                             onPollForegroundChanged = { viewModel.setPollForegroundSec(it) },
-                                            onPollBackgroundChanged = { viewModel.setPollBackgroundSec(it) },
                                             onBack = { backStack.removeAt(backStack.size - 1) }
                                         )
                                     }
@@ -190,6 +211,19 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** The scaffold focuses the pane it opens, hence the message field, which brings up the keyboard. */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+private fun PaneScaffoldDirective.withoutAutoFocus() = PaneScaffoldDirective(
+    maxHorizontalPartitions = maxHorizontalPartitions,
+    horizontalPartitionSpacerSize = horizontalPartitionSpacerSize,
+    maxVerticalPartitions = maxVerticalPartitions,
+    verticalPartitionSpacerSize = verticalPartitionSpacerSize,
+    defaultPanePreferredWidth = defaultPanePreferredWidth,
+    defaultPanePreferredHeight = defaultPanePreferredHeight,
+    excludedBounds = excludedBounds,
+    shouldAutoFocusCurrentDestination = false
+)
+
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun AdaptiveChat(
@@ -197,11 +231,12 @@ fun AdaptiveChat(
     isMonitoringEnabled: Boolean,
     defaultUser: String,
     fileChanges: kotlinx.coroutines.flow.Flow<Unit>,
-    onMonitoringToggled: (Boolean) -> Unit,
     onWorkspaceSelected: (Uri) -> Unit,
-    onSettingsClick: () -> Unit
+    onSettingsClick: () -> Unit,
+    onScriptClick: (channelName: String, channelUri: String) -> Unit
 ) {
-    val navigator = rememberListDetailPaneScaffoldNavigator<String>()
+    val directive = calculatePaneScaffoldDirective(currentWindowAdaptiveInfoV2()).withoutAutoFocus()
+    val navigator = rememberListDetailPaneScaffoldNavigator<String>(scaffoldDirective = directive)
     val scope = rememberCoroutineScope()
 
     // The detail pane's content key is "<uri>\n<name>"; the list pane only needs the uri so it
@@ -217,7 +252,7 @@ fun AdaptiveChat(
                     isMonitoringEnabled = isMonitoringEnabled,
                     fileChanges = fileChanges,
                     selectedChannelUri = selectedChannelUri,
-                    onMonitoringToggled = onMonitoringToggled,
+                    defaultUser = defaultUser,
                     onWorkspaceSelected = onWorkspaceSelected,
                     onChannelClick = { channel ->
                         scope.launch {
@@ -243,6 +278,7 @@ fun AdaptiveChat(
                         channelUri = uri,
                         defaultUser = defaultUser,
                         fileChanges = fileChanges,
+                        onScriptClick = { onScriptClick(name, uri) },
                         onBack = {
                             scope.launch {
                                 navigator.navigateBack()

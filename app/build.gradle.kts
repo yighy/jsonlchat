@@ -79,8 +79,10 @@ dependencies {
     // androidx.graphics.shapes directly, so it is declared here on purpose.
     implementation(libs.androidx.graphics.shapes)
     implementation(libs.androidx.lifecycle.process)
+    implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.navigation3.runtime)
     implementation(libs.androidx.navigation3.ui)
+    implementation(libs.androidx.work.runtime)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.androidx.core)

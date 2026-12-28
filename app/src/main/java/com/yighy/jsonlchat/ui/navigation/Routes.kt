@@ -13,6 +13,10 @@ sealed interface Route {
     @Serializable
     data class Chat(val channelName: String, val channelUri: String) : Route
 
+    /** The script tied to a conversation. */
+    @Serializable
+    data class Script(val channelName: String, val channelUri: String) : Route
+
     @Serializable
     data object Settings : Route
 }

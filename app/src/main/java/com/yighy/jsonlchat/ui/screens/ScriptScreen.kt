@@ -1,0 +1,313 @@
+package com.yighy.jsonlchat.ui.screens
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
+import com.yighy.jsonlchat.MainApplication
+import com.yighy.jsonlchat.R
+import com.yighy.jsonlchat.model.ScriptConfig
+import com.yighy.jsonlchat.script.ScriptRunner
+import com.yighy.jsonlchat.script.TermuxLauncher
+import com.yighy.jsonlchat.ui.components.GroupGap
+import com.yighy.jsonlchat.ui.components.GroupTitle
+import com.yighy.jsonlchat.ui.components.GroupedSurface
+import com.yighy.jsonlchat.ui.components.describe
+import com.yighy.jsonlchat.ui.components.groupedBackground
+import com.yighy.jsonlchat.ui.components.groupedTopBarColors
+import com.yighy.jsonlchat.ui.theme.spacing
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** Appended rather than edited in: Termux keeps the last value of a repeated setting. */
+private const val ALLOW_COMMAND =
+    "mkdir -p ~/.termux && printf '\\nallow-external-apps=true\\n' >> ~/.termux/termux.properties"
+
+/** Where a conversation is tied to a script, with what Termux needs for it. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ScriptScreen(channelName: String, channelUri: String, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val app = context.applicationContext as MainApplication
+    val runner = app.scriptRunner
+    val activity = LocalActivity.current
+    val scope = rememberCoroutineScope()
+
+    var saved by remember { mutableStateOf<ScriptConfig?>(null) }
+    var reply by rememberSaveable { mutableStateOf<String?>(null) }
+    var check by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(channelUri) {
+        val config = app.settingsRepository.scriptFor(channelUri)
+        saved = config
+        if (reply == null) reply = config.replyCommand
+        if (check == null) check = config.checkCommand
+    }
+
+    // Read again on return, as both may have been changed in the system settings
+    var installed by remember { mutableStateOf(true) }
+    var permitted by remember { mutableStateOf(true) }
+    LifecycleStartEffect(Unit) {
+        installed = runner.launcher.isInstalled()
+        permitted = runner.launcher.hasPermission()
+        onStopOrDispose { }
+    }
+    DisposableEffect(Unit) {
+        runner.clearTest()
+        onDispose { }
+    }
+    val testResult by runner.testResult.collectAsState()
+    var testing by remember { mutableStateOf(false) }
+    LaunchedEffect(testResult) { if (testResult != null) testing = false }
+    LaunchedEffect(testing) {
+        // Termux may never answer; the button must come back
+        delay(15_000)
+        testing = false
+    }
+
+    val askPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        permitted = granted
+        // Once refused for good, Android no longer asks: only its settings are left
+        if (!granted && activity?.shouldShowRequestPermissionRationale(TermuxLauncher.PERMISSION) == false) {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", context.packageName, null)
+                )
+            )
+        }
+    }
+
+    fun leave() {
+        val config = ScriptConfig(reply.orEmpty().trim(), check.orEmpty().trim())
+        if (saved != null && config != saved) {
+            scope.launch {
+                app.settingsRepository.setScript(channelUri, config)
+                app.settingsRepository.setScriptFailure(channelUri, null)
+                onBack()
+            }
+        } else {
+            onBack()
+        }
+    }
+    BackHandler(onBack = ::leave)
+
+    Scaffold(
+        containerColor = groupedBackground,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        stringResource(R.string.script_title),
+                        style = MaterialTheme.typography.titleLargeEmphasized
+                    )
+                },
+                subtitle = { Text(channelName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                colors = groupedTopBarColors(),
+                navigationIcon = {
+                    IconButton(onClick = ::leave, shapes = IconButtonDefaults.shapes()) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.back_button)
+                        )
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(padding)
+                .padding(MaterialTheme.spacing.large)
+        ) {
+            Text(
+                stringResource(R.string.script_intro),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = MaterialTheme.spacing.large)
+            )
+            Spacer(modifier = Modifier.height(MaterialTheme.spacing.extraLarge))
+
+            GroupedSurface(0, 2) {
+                CommandField(
+                    value = reply.orEmpty(),
+                    onValueChange = { reply = it },
+                    label = stringResource(R.string.script_reply_label),
+                    hint = stringResource(R.string.script_reply_hint),
+                    example = "cd ~/bot && python bot.py reply"
+                )
+            }
+            Spacer(modifier = Modifier.height(GroupGap))
+            GroupedSurface(1, 2) {
+                CommandField(
+                    value = check.orEmpty(),
+                    onValueChange = { check = it },
+                    label = stringResource(R.string.script_check_label),
+                    hint = stringResource(R.string.script_check_hint),
+                    example = "cd ~/bot && python bot.py check"
+                )
+            }
+            Spacer(modifier = Modifier.height(MaterialTheme.spacing.extraLarge))
+
+            GroupTitle(stringResource(R.string.termux_title))
+            val step = when {
+                !installed -> TermuxStep.INSTALL
+                !permitted -> TermuxStep.PERMIT
+                else -> TermuxStep.TEST
+            }
+            GroupedSurface(0, 1) {
+                AnimatedContent(targetState = step, label = "termux") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
+                            .padding(MaterialTheme.spacing.large),
+                        verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium)
+                    ) {
+                        when (it) {
+                            TermuxStep.INSTALL -> Text(
+                                stringResource(R.string.failure_termux_missing),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+
+                            TermuxStep.PERMIT -> {
+                                Text(
+                                    stringResource(R.string.termux_permission_needed),
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Button(
+                                    onClick = { askPermission.launch(TermuxLauncher.PERMISSION) },
+                                    shapes = ButtonDefaults.shapes()
+                                ) {
+                                    Text(stringResource(R.string.termux_allow))
+                                }
+                            }
+
+                            TermuxStep.TEST -> TermuxTest(
+                                testing = testing,
+                                // The former outcome says nothing of the test under way
+                                outcome = testResult.takeIf { !testing },
+                                onCopy = {
+                                    context.getSystemService(ClipboardManager::class.java)
+                                        .setPrimaryClip(ClipData.newPlainText("Termux", ALLOW_COMMAND))
+                                },
+                                onTest = {
+                                    testing = true
+                                    runner.test(channelUri, channelName)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** What is left to do for Termux to run the commands. */
+private enum class TermuxStep { INSTALL, PERMIT, TEST }
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun TermuxTest(
+    testing: Boolean,
+    outcome: ScriptRunner.TestResult?,
+    onCopy: () -> Unit,
+    onTest: () -> Unit
+) {
+    Text(stringResource(R.string.termux_external_apps), style = MaterialTheme.typography.bodyMedium)
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        SelectionContainer {
+            Text(
+                ALLOW_COMMAND,
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.padding(MaterialTheme.spacing.medium)
+            )
+        }
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small)
+    ) {
+        FilledTonalButton(onClick = onCopy, shapes = ButtonDefaults.shapes()) {
+            Text(stringResource(R.string.copy_command))
+        }
+        Button(onClick = onTest, shapes = ButtonDefaults.shapes(), enabled = !testing) {
+            Text(stringResource(R.string.termux_test))
+        }
+        if (testing) LoadingIndicator(modifier = Modifier.size(40.dp))
+    }
+    outcome?.let {
+        Text(
+            it.failure?.describe(LocalContext.current) ?: stringResource(R.string.termux_test_ok),
+            style = MaterialTheme.typography.bodyMediumEmphasized,
+            color = if (it.failure == null) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.error
+        )
+    }
+}
+
+@Composable
+private fun CommandField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    hint: String,
+    example: String
+) {
+    val mono = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        placeholder = { Text(example, style = mono) },
+        supportingText = { Text(hint) },
+        textStyle = mono,
+        // A keyboard that corrects or capitalises would break the command
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.None,
+            autoCorrectEnabled = false,
+            keyboardType = KeyboardType.Ascii
+        ),
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(MaterialTheme.spacing.large)
+    )
+}

@@ -6,7 +6,6 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
-import com.yighy.jsonlchat.model.Channel
 import com.yighy.jsonlchat.model.Message
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -16,7 +15,7 @@ import java.time.LocalDateTime
 
 /**
  * Single entry point for every read/write on the SAF workspace. All in-app
- * writers (chat screen, notification reply, monitor service) go through the
+ * writers (chat screen, notification reply, message watcher) go through the
  * per-file mutex here, so the app never races against itself.
  */
 class WorkspaceRepository(private val context: Context) {
@@ -74,7 +73,8 @@ class WorkspaceRepository(private val context: Context) {
         }
     }
 
-    suspend fun listChannelEntries(treeUri: Uri): List<ChannelEntry> = withContext(Dispatchers.IO) {
+    /** Returns null when the folder can't be listed, which is not the same as an empty one. */
+    suspend fun listChannelEntries(treeUri: Uri): List<ChannelEntry>? = withContext(Dispatchers.IO) {
         val entries = mutableListOf<ChannelEntry>()
         try {
             val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
@@ -91,7 +91,7 @@ class WorkspaceRepository(private val context: Context) {
                     DocumentsContract.Document.COLUMN_SIZE
                 ),
                 null, null, null
-            )?.use { cursor ->
+            ).let { it ?: return@withContext null }.use { cursor ->
                 while (cursor.moveToNext()) {
                     val docId = cursor.getString(0) ?: continue
                     val name = cursor.getString(1) ?: continue
@@ -110,21 +110,9 @@ class WorkspaceRepository(private val context: Context) {
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to list workspace children", e)
+            return@withContext null
         }
         entries.sortedBy { it.name.lowercase() }
-    }
-
-    suspend fun loadChannels(treeUri: Uri): List<Channel> = withContext(Dispatchers.IO) {
-        listChannelEntries(treeUri).map { entry ->
-            val messages = readAndParse(entry.documentUri)
-            Channel(
-                name = entry.name,
-                uri = entry.documentUri.toString(),
-                messageCount = messages?.size ?: 0,
-                lastMessage = messages?.lastOrNull(),
-                lastModified = entry.lastModified
-            )
-        }
     }
 
     /**

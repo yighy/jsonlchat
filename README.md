@@ -42,9 +42,11 @@ The app watches the folder and notifies you when a message from someone else app
 
 - **Scoped folder access (SAF)** — you pick the workspace folder once through the system picker
 - **Notifications with inline reply** — answer directly from the notification shade, full conversation history in the notification
-- **Adaptive polling** — a foreground service checks the folder for changes (configurable: 1–15 s while the app is open, 5–120 s in the background) and never wakes the device from sleep
-- **Instant push** — writers on the same device can broadcast `com.yighy.jsonlchat.POKE` after appending to skip the wait for the next poll tick; can be turned off in Settings
-- **Material 3 Expressive UI** — dynamic color (Material You), light/dark/system theme, themed monochrome icon, list-detail layout on tablets and foldables
+- **Scripts launched by the app** — tie a conversation to a command, and the app runs it in [Termux](https://termux.dev/) when you write, or now and then to let it speak first ([how](#letting-the-app-run-your-script))
+- **Nothing running in the background** — no permanent service or notification: the app is woken by a broadcast from your script, and otherwise looks at the folder about every 15 minutes
+- **Instant push** — writers on the same device can broadcast `com.yighy.jsonlchat.POKE` after appending, even with the app closed; can be turned off in Settings
+- **Material 3 Expressive** — message bubbles grouped by burst, unread badges, shapes that morph while an answer is being written, spring animations; dynamic color (Material You), light/dark/system theme, list-detail layout on tablets and foldables
+- **English and French**
 - **Message history cap** — optionally keep only the last N messages per conversation (trimming runs lazily, ~20% past the limit, so appends stay cheap)
 
 ## Getting started
@@ -66,13 +68,26 @@ Appends of a single line are effectively atomic — no temp file or locking need
 
 ### Instant push (same-device writers)
 
-Messages normally show up on the next poll tick. If your script runs on the same device (e.g. in [Termux](https://termux.dev/)), it can tell the app to check right away by sending a broadcast after each append:
+While the app is open it looks at the folder every few seconds; once closed, about every 15 minutes. If your script runs on the same device (e.g. in [Termux](https://termux.dev/)), it can tell the app to look right away by sending a broadcast after each append:
 
 ```bash
 am broadcast -a com.yighy.jsonlchat.POKE -p com.yighy.jsonlchat
 ```
 
-The broadcast just triggers an immediate poll — the regular sync intervals keep running as a fallback, so a lost poke only costs one tick of latency. The feature can be toggled in **Settings → Sync frequency → Instant push** (on by default). With instant push doing the heavy lifting, you can raise the poll intervals to save battery.
+The broadcast wakes the app even when it is closed. It carries nothing and only makes the app read the folder again, so other apps can do no harm with it. It can be turned off in **Settings → New messages → Instant push** (on by default).
+
+### Letting the app run your script
+
+A script need not stay in a loop to answer. In a conversation, open **⋮ → Script** and give:
+
+- **Command to answer**, e.g. `cd ~/bot && python bot.py reply`. It is run a few seconds after your last message, so that a burst gets one answer. It should read the file, append its answer and stop.
+- **Command to speak first** (optional), e.g. `cd ~/bot && python bot.py check`. It is run about every 30 minutes, day and night, and decides by itself whether to write.
+
+Termux needs two things, once: the permission asked by that screen, and `allow-external-apps=true` in `~/.termux/termux.properties`. The **Test** button tells whether both are in place. Termux needn't be open.
+
+If the script ends without having answered (say, another copy of it held a lock), it is run again up to three times. If it fails, the chat shows the last line of its error output, with a button to try again.
+
+Commands are stored in the app's private settings. Nothing from a conversation is ever added to them.
 
 ### Watching a conversation from a terminal
 
@@ -110,11 +125,11 @@ Without `keystore.properties`, the release build falls back to an unsigned APK.
 - Kotlin, Jetpack Compose (Material 3 Expressive), Navigation 3, adaptive layouts
 - DataStore for preferences, kotlinx-serialization for the message format
 - Storage Access Framework (`DocumentsContract`) for all file I/O
-- Foreground service (`dataSync`) for background monitoring
+- WorkManager for periodic work, Termux's [`RUN_COMMAND`](https://github.com/termux/termux-app/wiki/RUN_COMMAND-Intent) intent for scripts
 
 ## Limitations
 
-- Polling means a few seconds of latency (by design — it's what keeps battery usage negligible); same-device writers can avoid it with the [instant push broadcast](#instant-push-same-device-writers)
+- With the app closed, a message from a writer that sends no [broadcast](#instant-push-same-device-writers), such as a synced folder, may take 15 minutes or more to be noticed
 - No message editing or deletion from the app (edit the JSONL file directly).
 - Timestamps carry no timezone; ordering across devices in different timezones is best-effort
 

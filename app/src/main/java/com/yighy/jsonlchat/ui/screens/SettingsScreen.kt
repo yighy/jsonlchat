@@ -1,13 +1,15 @@
 package com.yighy.jsonlchat.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -23,7 +25,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -31,9 +32,16 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.yighy.jsonlchat.MainApplication
 import com.yighy.jsonlchat.R
 import com.yighy.jsonlchat.data.SettingsRepository
+import com.yighy.jsonlchat.ui.components.GroupGap
+import com.yighy.jsonlchat.ui.components.GroupedSurface
+import com.yighy.jsonlchat.ui.components.groupedBackground
+import com.yighy.jsonlchat.ui.components.groupedListItemColors
+import com.yighy.jsonlchat.ui.components.groupedListItemShapes
+import com.yighy.jsonlchat.ui.components.groupedTopBarColors
 import com.yighy.jsonlchat.ui.theme.spacing
 import kotlin.math.roundToInt
 
@@ -47,7 +55,6 @@ fun SettingsScreen(
     isMonitoringEnabled: Boolean,
     isInstantPushEnabled: Boolean,
     pollForegroundSec: Int,
-    pollBackgroundSec: Int,
     onDefaultUserChanged: (String) -> Unit,
     onWorkspaceSelected: (Uri) -> Unit,
     onThemeChanged: (SettingsRepository.ThemeConfig) -> Unit,
@@ -55,7 +62,6 @@ fun SettingsScreen(
     onMonitoringToggled: (Boolean) -> Unit,
     onInstantPushToggled: (Boolean) -> Unit,
     onPollForegroundChanged: (Int) -> Unit,
-    onPollBackgroundChanged: (Int) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -74,6 +80,22 @@ fun SettingsScreen(
         if (uri != null) onWorkspaceSelected(uri)
     }
 
+    val askNotifications = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted -> if (granted) onMonitoringToggled(true) }
+
+    fun toggleMonitoring(wanted: Boolean) {
+        if (wanted &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            onMonitoringToggled(wanted)
+        }
+    }
+
     val handleBack = {
         onMaxMessagesChanged(localMaxMessages)
         onBack()
@@ -85,6 +107,7 @@ fun SettingsScreen(
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = groupedBackground,
         topBar = {
             LargeFlexibleTopAppBar(
                 title = { Text(stringResource(R.string.settings_title)) },
@@ -96,7 +119,8 @@ fun SettingsScreen(
                         )
                     }
                 },
-                scrollBehavior = scrollBehavior
+                scrollBehavior = scrollBehavior,
+                colors = groupedTopBarColors()
             )
         }
     ) { padding ->
@@ -129,8 +153,8 @@ fun SettingsScreen(
             SettingsSection(icon = Icons.Rounded.Sync, title = stringResource(R.string.sync_title)) {
                 ListItem(
                     checked = isMonitoringEnabled,
-                    onCheckedChange = onMonitoringToggled,
-                    shapes = groupedListItemShapes(0, 4),
+                    onCheckedChange = ::toggleMonitoring,
+                    shapes = groupedListItemShapes(0, 3),
                     colors = groupedListItemColors(),
                     supportingContent = { Text(stringResource(R.string.monitoring_description)) },
                     // The row itself is the toggle target, so the switch only mirrors state.
@@ -141,57 +165,24 @@ fun SettingsScreen(
                 var fgValue by remember(pollForegroundSec) { mutableFloatStateOf(pollForegroundSec.toFloat()) }
                 SliderRow(
                     index = 1,
-                    count = 4,
+                    count = 3,
                     label = stringResource(R.string.poll_foreground_label),
                     value = stringResource(R.string.seconds_value, fgValue.roundToInt()),
                     sliderValue = fgValue,
                     onValueChange = { fgValue = it },
                     valueRange = 1f..15f,
                     steps = 13,
-                    enabled = isMonitoringEnabled,
                     onValueChangeFinished = { onPollForegroundChanged(fgValue.roundToInt()) }
-                )
-
-                var bgValue by remember(pollBackgroundSec) { mutableFloatStateOf(pollBackgroundSec.toFloat()) }
-                SliderRow(
-                    index = 2,
-                    count = 4,
-                    label = stringResource(R.string.poll_background_label),
-                    value = stringResource(R.string.seconds_value, (bgValue / 5).roundToInt() * 5),
-                    sliderValue = bgValue,
-                    onValueChange = { bgValue = it },
-                    valueRange = 5f..120f,
-                    steps = 22,
-                    enabled = isMonitoringEnabled,
-                    onValueChangeFinished = { onPollBackgroundChanged((bgValue / 5).roundToInt() * 5) }
                 )
 
                 ListItem(
                     checked = isInstantPushEnabled,
                     onCheckedChange = onInstantPushToggled,
-                    enabled = isMonitoringEnabled,
-                    shapes = groupedListItemShapes(3, 4),
+                    shapes = groupedListItemShapes(2, 3),
                     colors = groupedListItemColors(),
                     supportingContent = { Text(stringResource(R.string.instant_push_description)) },
-                    trailingContent = {
-                        Switch(
-                            checked = isInstantPushEnabled,
-                            onCheckedChange = null,
-                            enabled = isMonitoringEnabled
-                        )
-                    },
+                    trailingContent = { Switch(checked = isInstantPushEnabled, onCheckedChange = null) },
                     content = { Text(stringResource(R.string.instant_push_title)) }
-                )
-
-                Text(
-                    stringResource(R.string.instant_push_explanation),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(
-                        start = MaterialTheme.spacing.large,
-                        end = MaterialTheme.spacing.large,
-                        top = MaterialTheme.spacing.medium
-                    )
                 )
             }
 
@@ -330,7 +321,7 @@ private fun SettingsSection(
     title: String,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(GroupGap)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(
@@ -365,14 +356,9 @@ private fun SliderRow(
     onValueChange: (Float) -> Unit,
     valueRange: ClosedFloatingPointRange<Float>,
     steps: Int,
-    enabled: Boolean,
     onValueChangeFinished: () -> Unit
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = groupedShape(index, count),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    GroupedSurface(index, count) {
         Column(
             modifier = Modifier.padding(
                 horizontal = MaterialTheme.spacing.large,
@@ -396,34 +382,8 @@ private fun SliderRow(
                 onValueChange = onValueChange,
                 valueRange = valueRange,
                 steps = steps,
-                enabled = enabled,
                 onValueChangeFinished = onValueChangeFinished
             )
         }
     }
 }
-
-/**
- * Corner treatment for a row at [index] in a group of [count]: the outer edges of the group
- * keep the full radius while the seams between rows tighten, so a section reads as one
- * container split into slats.
- */
-@Composable
-private fun groupedShape(index: Int, count: Int): Shape {
-    val outer = 20.dp
-    val seam = 6.dp
-    return RoundedCornerShape(
-        topStart = if (index == 0) outer else seam,
-        topEnd = if (index == 0) outer else seam,
-        bottomStart = if (index == count - 1) outer else seam,
-        bottomEnd = if (index == count - 1) outer else seam
-    )
-}
-
-@Composable
-private fun groupedListItemShapes(index: Int, count: Int): ListItemShapes =
-    ListItemDefaults.shapes(shape = groupedShape(index, count))
-
-@Composable
-private fun groupedListItemColors(): ListItemColors =
-    ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)

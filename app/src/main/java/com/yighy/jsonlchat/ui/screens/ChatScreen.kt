@@ -2,42 +2,67 @@ package com.yighy.jsonlchat.ui.screens
 
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowDown
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import com.yighy.jsonlchat.MainApplication
 import com.yighy.jsonlchat.R
 import com.yighy.jsonlchat.model.Message
+import com.yighy.jsonlchat.model.ScriptFailure
+import com.yighy.jsonlchat.model.newMessage
 import com.yighy.jsonlchat.service.NotificationHelper
+import com.yighy.jsonlchat.ui.components.ChannelAvatar
+import com.yighy.jsonlchat.ui.components.MorphingHero
+import com.yighy.jsonlchat.ui.components.describe
+import com.yighy.jsonlchat.ui.components.isSetupProblem
 import com.yighy.jsonlchat.ui.theme.spacing
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import java.util.UUID
-
-/** Where a bubble sits in a run of consecutive messages from the same sender. */
-private data class BubbleGrouping(val isFirst: Boolean, val isLast: Boolean)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -46,81 +71,91 @@ fun ChatScreen(
     channelUri: String,
     defaultUser: String,
     fileChanges: Flow<Unit>,
+    onScriptClick: () -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as MainApplication
-    val settingsRepository = app.settingsRepository
-    val workspaceRepository = app.workspaceRepository
+    val settings = app.settingsRepository
+    val workspace = app.workspaceRepository
+    val runner = app.scriptRunner
     val documentUri = remember(channelUri) { Uri.parse(channelUri) }
 
-    var messages by remember { mutableStateOf<List<Message>>(emptyList()) }
-    var loadFailed by remember { mutableStateOf(false) }
-    var newMessageText by remember { mutableStateOf("") }
-    var currentSender by remember { mutableStateOf(defaultUser) }
+    var messages by remember(channelUri) { mutableStateOf<List<Message>?>(null) }
+    var loadFailed by remember(channelUri) { mutableStateOf(false) }
+    var draft by rememberSaveable(channelUri) { mutableStateOf("") }
+    var senderOverride by rememberSaveable(channelUri) { mutableStateOf<String?>(null) }
+    val sender = senderOverride ?: defaultUser
     var showSenderDialog by remember { mutableStateOf(false) }
+    var isStarted by remember { mutableStateOf(false) }
+
+    val answering by runner.answering.collectAsState()
+    val failure by remember(channelUri) { settings.scriptFailures.map { it[channelUri] } }
+        .collectAsState(initial = null)
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
+    // Tied to the screen being visible, not merely composed: a message that comes in once the
+    // user has left for the home screen must be notified.
+    LifecycleStartEffect(channelUri) {
+        isStarted = true
+        settings.setCurrentOpenChannel(channelUri)
+        NotificationHelper.dismiss(context, channelUri)
+        onStopOrDispose {
+            isStarted = false
+            // Another chat may already have taken its place
+            if (settings.currentOpenChannelUri.value == channelUri) settings.setCurrentOpenChannel(null)
+        }
+    }
+
+    // Messages that came while the chat was open and have not made their entrance yet
+    val arrived = remember(channelUri) { mutableSetOf<String>() }
+
+    suspend fun reload() {
+        val fresh = workspace.loadMessages(documentUri)
+        loadFailed = fresh == null
+        if (fresh == null) return
+        messages?.let { known -> arrived += fresh.map { it.id } - known.map { it.id }.toSet() }
+        messages = fresh
+    }
+
     LaunchedEffect(channelUri) {
-        // Track currently open channel and dismiss its notifications
-        settingsRepository.setCurrentOpenChannel(channelUri)
-        NotificationHelper.dismissNotification(context, channelUri.hashCode())
-
-        val initial = workspaceRepository.loadMessages(documentUri)
-        if (initial != null) {
-            messages = initial
-        } else {
-            loadFailed = true
-        }
-
-        fileChanges.collectLatest {
-            val fresh = workspaceRepository.loadMessages(documentUri)
-            if (fresh != null) {
-                loadFailed = false
-                if (fresh != messages) messages = fresh
-            }
-        }
+        reload()
+        fileChanges.collect { reload() }
     }
 
-    DisposableEffect(channelUri) {
-        onDispose {
-            settingsRepository.setCurrentOpenChannel(null)
+    LaunchedEffect(messages, isStarted) {
+        if (isStarted) messages?.let { app.messageWatcher.markRead(channelUri, it) }
+    }
+
+    val shown = messages.orEmpty()
+    // reverseLayout puts item 0 at the bottom, so the list is given newest first
+    val items = remember(shown) { chatItemsOf(shown).asReversed() }
+    val isAnswering = channelUri in answering
+
+    // Asked for before the list is measured again: it then stays at the bottom, and the older
+    // bubbles glide up to make room, instead of the list jumping and scrolling back.
+    DisposableEffect(shown.lastOrNull()?.id, isAnswering, failure) {
+        if (listState.firstVisibleItemIndex <= 3 || shown.lastOrNull()?.user == sender) {
+            listState.requestScrollToItem(0)
         }
+        onDispose { }
     }
 
-    // With reverseLayout, item 0 is the newest message: snapping to it on
-    // arrival is enough; the keyboard opening needs no handling because the
-    // list is anchored to the bottom.
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(0)
-        }
-    }
+    val scrolledUp by remember { derivedStateOf { listState.firstVisibleItemIndex > 3 } }
 
-    // reverseLayout means "scrolled up into history" is a non-zero first visible index.
-    val scrolledUp by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 2 }
-    }
-
-    fun sendMessage() {
-        if (newMessageText.isBlank()) return
-        val msg = Message(
-            id = UUID.randomUUID().toString(),
-            user = currentSender,
-            message = newMessageText,
-            timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss"))
-        )
-        newMessageText = ""
-
+    fun send() {
+        val text = draft.trim()
+        if (text.isEmpty()) return
+        draft = ""
         scope.launch {
-            val limit = settingsRepository.maxMessages.first()
-            val saved = workspaceRepository.appendMessage(documentUri, msg, limit)
-            if (saved) {
-                workspaceRepository.loadMessages(documentUri)?.let { messages = it }
-                settingsRepository.notifyFileChanged()
+            if (workspace.appendMessage(documentUri, newMessage(sender, text), settings.maxMessages.first())) {
+                settings.notifyFileChanged()
+                runner.onMessageSent(channelUri, channelName)
             } else {
+                // Given back, unless something else was typed meanwhile
+                if (draft.isEmpty()) draft = text
                 Toast.makeText(context, R.string.send_failed, Toast.LENGTH_LONG).show()
             }
         }
@@ -128,31 +163,13 @@ fun ChatScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(channelName, maxLines = 1) },
-                subtitle = { Text(stringResource(R.string.acting_as, currentSender), maxLines = 1) },
-                navigationIcon = {
-                    IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes()) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.back_button)
-                        )
-                    }
-                },
-                actions = {
-                    FilledTonalIconButton(
-                        onClick = { showSenderDialog = true },
-                        shapes = IconButtonDefaults.shapes()
-                    ) {
-                        Icon(
-                            Icons.Rounded.Person,
-                            contentDescription = stringResource(R.string.change_sender_dialog_title)
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                )
+            ChatTopBar(
+                channelName = channelName,
+                isAnswering = isAnswering,
+                senderNotice = senderOverride?.takeIf { it != defaultUser },
+                onBack = onBack,
+                onScriptClick = onScriptClick,
+                onSenderClick = { showSenderDialog = true }
             )
         },
         contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
@@ -165,68 +182,63 @@ fun ChatScreen(
                 .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
                 .windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom))
         ) {
-            if (loadFailed && messages.isEmpty()) {
-                CorruptChannelBanner()
-            }
-
             Box(modifier = Modifier.weight(1f)) {
-                if (messages.isEmpty() && !loadFailed) {
-                    EmptyConversationState()
+                if (messages?.isEmpty() == true) {
+                    EmptyChat(stringResource(R.string.no_messages_yet))
+                } else if (messages == null && loadFailed) {
+                    EmptyChat(stringResource(R.string.channel_corrupt))
                 }
 
+                val glide = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
                 LazyColumn(
                     state = listState,
-                    // Anchors the list to the bottom: when the keyboard shrinks
-                    // the viewport, the newest message stays visible.
+                    // Anchored to the bottom: the keyboard shrinks the list from the top
                     reverseLayout = true,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(MaterialTheme.spacing.large),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    contentPadding = PaddingValues(MaterialTheme.spacing.large)
                 ) {
-                    // reverseLayout lays out item 0 at the bottom, so iterate
-                    // newest-first and emit each day's header after its messages
-                    // (= visually above them).
-                    val newestFirst = messages.asReversed()
-                    newestFirst.forEachIndexed { index, message ->
-                        val messageDate = parseLocalDate(message.timestamp)
-                        // The neighbour above is the older one; the neighbour below is newer.
-                        val older = newestFirst.getOrNull(index + 1)
-                        val newer = newestFirst.getOrNull(index - 1)
-                        val olderDate = older?.let { parseLocalDate(it.timestamp) }
-                        val startsNewDay = messageDate != null && messageDate != olderDate
-
-                        item(key = message.id) {
-                            MessageBubble(
-                                message = message,
-                                isMe = message.user == currentSender,
-                                grouping = BubbleGrouping(
-                                    // A date header or a change of sender breaks the run.
-                                    isFirst = startsNewDay || older?.user != message.user,
-                                    isLast = newer?.user != message.user
-                                )
+                    failure?.let {
+                        item(key = "failure") {
+                            FailureCard(
+                                failure = it,
+                                onRetry = { scope.launch { runner.launchReply(channelUri, channelName) } },
+                                onSetUp = onScriptClick,
+                                modifier = Modifier.animateItem(placementSpec = glide)
                             )
                         }
-
-                        if (startsNewDay) {
-                            item(key = "date_${messageDate}_${message.id}") {
-                                DateHeader(date = messageDate!!)
-                            }
+                    }
+                    if (isAnswering) {
+                        item(key = "answering") {
+                            TypingBubble(
+                                name = shown.lastOrNull { it.user != defaultUser }?.user ?: channelName,
+                                modifier = Modifier.animateItem(placementSpec = glide)
+                            )
+                        }
+                    }
+                    items(items, key = { it.key }, contentType = { it::class }) { item ->
+                        // The entrance of a new bubble is its own
+                        val moving = Modifier.animateItem(fadeInSpec = null, placementSpec = glide)
+                        when (item) {
+                            is ChatItem.Day -> DayPill(item.date, moving)
+                            is ChatItem.Bubble -> MessageBubble(
+                                bubble = item,
+                                isMe = item.message.user == defaultUser,
+                                showName = !item.message.user.equals(channelName, ignoreCase = true),
+                                arrived = arrived,
+                                modifier = moving
+                            )
                         }
                     }
                 }
 
-                // Long backlogs are easy to get lost in; this returns to the newest message.
                 SmallFloatingActionButton(
                     onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(MaterialTheme.spacing.large)
-                        .animateFloatingActionButton(
-                            visible = scrolledUp,
-                            alignment = Alignment.BottomEnd
-                        ),
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                        .animateFloatingActionButton(visible = scrolledUp, alignment = Alignment.BottomEnd)
                 ) {
                     Icon(
                         Icons.Rounded.KeyboardDoubleArrowDown,
@@ -235,208 +247,182 @@ fun ChatScreen(
                 }
             }
 
-            MessageComposer(
-                value = newMessageText,
-                onValueChange = { newMessageText = it },
-                onSend = { sendMessage() }
+            Composer(
+                value = draft,
+                onValueChange = {
+                    draft = it
+                    runner.postpone(channelUri)
+                },
+                onSend = ::send
             )
         }
     }
 
     if (showSenderDialog) {
         ChangeSenderDialog(
-            currentSender = currentSender,
+            currentSender = sender,
             onDismiss = { showSenderDialog = false },
             onConfirm = {
-                currentSender = it
+                senderOverride = it
                 showSenderDialog = false
             }
         )
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun MessageComposer(
-    value: String,
-    onValueChange: (String) -> Unit,
-    onSend: () -> Unit
+private fun ChatTopBar(
+    channelName: String,
+    isAnswering: Boolean,
+    senderNotice: String?,
+    onBack: () -> Unit,
+    onScriptClick: () -> Unit,
+    onSenderClick: () -> Unit
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    horizontal = MaterialTheme.spacing.medium,
-                    vertical = MaterialTheme.spacing.small
-                ),
-            verticalAlignment = Alignment.Bottom
-        ) {
-            TextField(
-                value = value,
-                onValueChange = onValueChange,
-                placeholder = { Text(stringResource(R.string.message_placeholder)) },
-                modifier = Modifier.weight(1f),
-                shape = MaterialTheme.shapes.extraLargeIncreased,
-                colors = TextFieldDefaults.colors(
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    disabledIndicatorColor = Color.Transparent,
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                ),
-                maxLines = 5
-            )
-            Spacer(modifier = Modifier.width(MaterialTheme.spacing.small))
-            FilledIconButton(
-                onClick = onSend,
-                // The round-to-squircle press morph is the expressive tell that the
-                // button registered the tap.
-                shapes = IconButtonDefaults.shapes(),
-                enabled = value.isNotBlank(),
-                modifier = Modifier.size(IconButtonDefaults.mediumContainerSize())
+    var menuOpen by remember { mutableStateOf(false) }
+    TopAppBar(
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium)
             ) {
+                ChannelAvatar(channelName, active = isAnswering, size = 40.dp)
+                Column {
+                    Text(
+                        channelName,
+                        style = MaterialTheme.typography.titleLargeEmphasized,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val subtitle = when {
+                        isAnswering -> stringResource(R.string.answering)
+                        // Only worth saying when it is not the usual name
+                        senderNotice != null -> stringResource(R.string.acting_as, senderNotice)
+                        else -> null
+                    }
+                    val slide = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+                    val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+                    AnimatedContent(
+                        targetState = subtitle,
+                        transitionSpec = {
+                            (slideInVertically(slide) { it } + fadeIn(fade)) togetherWith
+                                (slideOutVertically(slide) { it } + fadeOut(fade))
+                        },
+                        label = "subtitle"
+                    ) { text ->
+                        if (text != null) {
+                            Text(
+                                text,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        navigationIcon = {
+            IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes()) {
                 Icon(
-                    Icons.AutoMirrored.Rounded.Send,
-                    contentDescription = stringResource(R.string.send_button),
-                    modifier = Modifier.size(IconButtonDefaults.mediumIconSize)
+                    Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = stringResource(R.string.back_button)
                 )
             }
+        },
+        actions = {
+            Box {
+                IconButton(onClick = { menuOpen = true }, shapes = IconButtonDefaults.shapes()) {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.more_options))
+                }
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    shape = MaterialTheme.shapes.large
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.script_title)) },
+                        leadingIcon = { Icon(Icons.Rounded.Terminal, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onScriptClick()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.change_sender_dialog_title)) },
+                        leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onSenderClick()
+                        }
+                    )
+                }
+            }
         }
-    }
+    )
 }
 
-@Composable
-private fun CorruptChannelBanner() {
-    Surface(
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-        shape = MaterialTheme.shapes.large,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(
-                horizontal = MaterialTheme.spacing.large,
-                vertical = MaterialTheme.spacing.small
-            )
-    ) {
-        Text(
-            stringResource(R.string.channel_corrupt),
-            modifier = Modifier.padding(
-                horizontal = MaterialTheme.spacing.large,
-                vertical = MaterialTheme.spacing.medium
-            ),
-            style = MaterialTheme.typography.bodyMedium
-        )
-    }
-}
+private val RoundCorner = 22.dp
+private val TightCorner = 6.dp
 
-@Composable
-private fun EmptyConversationState() {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(MaterialTheme.spacing.section),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            stringResource(R.string.no_messages_yet),
-            style = MaterialTheme.typography.titleMediumEmphasized,
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
-private fun parseLocalDate(timestamp: String): LocalDate? = try {
-    LocalDateTime.parse(timestamp).toLocalDate()
-} catch (e: Exception) {
-    null
-}
-
-@Composable
-fun DateHeader(date: LocalDate) {
-    // Read the locale through the composition local so the header re-formats if the user
-    // switches language while the screen is open.
-    val locale = LocalLocale.current
-    val formatter = remember(locale) {
-        DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", locale.platformLocale)
-    }
-    val today = LocalDate.now()
-    val yesterday = today.minusDays(1)
-
-    val text = when (date) {
-        today -> stringResource(R.string.date_today)
-        yesterday -> stringResource(R.string.date_yesterday)
-        else -> date.format(formatter)
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = MaterialTheme.spacing.large),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            shape = CircleShape
-        ) {
-            Text(
-                text = text,
-                modifier = Modifier.padding(
-                    horizontal = MaterialTheme.spacing.large,
-                    vertical = MaterialTheme.spacing.extraSmall + 2.dp
-                ),
-                style = MaterialTheme.typography.labelMediumEmphasized
-            )
-        }
-    }
-}
-
+/** A corner that eases to its new size when the bubble gets a neighbour. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun MessageBubble(message: Message, isMe: Boolean, grouping: BubbleGrouping) {
-    val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm") }
-    val displayTime = remember(message.timestamp) {
-        try {
-            LocalDateTime.parse(message.timestamp).format(timeFormatter)
-        } catch (e: Exception) {
-            ""
-        }
+private fun corner(tight: Boolean): Dp {
+    val size by animateDpAsState(
+        targetValue = if (tight) TightCorner else RoundCorner,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "corner"
+    )
+    // The spring goes past its target before settling
+    return size.coerceAtLeast(0.dp)
+}
+
+/**
+ * One message. The corners on its sender's side tighten between the bubbles of a run, so that a
+ * burst reads as one block. A message in [arrived] grows out of the corner it is spoken from.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun MessageBubble(
+    bubble: ChatItem.Bubble,
+    isMe: Boolean,
+    showName: Boolean,
+    arrived: MutableSet<String>,
+    modifier: Modifier = Modifier
+) {
+    val message = bubble.message
+    val entrance = remember { Animatable(if (message.id in arrived) 0f else 1f) }
+    val spring = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    LaunchedEffect(Unit) {
+        if (arrived.remove(message.id)) entrance.animateTo(1f, spring)
     }
 
-    // Corners on the side the run is anchored to stay tight between consecutive
-    // bubbles, so a burst of messages reads as one block instead of loose pills.
-    val round = 22.dp
-    val tight = 6.dp
-    val shape = RoundedCornerShape(
-        topStart = if (!isMe && !grouping.isFirst) tight else round,
-        topEnd = if (isMe && !grouping.isFirst) tight else round,
-        bottomStart = if (!isMe && !grouping.isLast) tight else round,
-        bottomEnd = if (isMe && !grouping.isLast) tight else round
-    )
+    val above = corner(tight = !bubble.opensRun)
+    val below = corner(tight = !bubble.closesRun)
+    val shape = if (isMe) RoundedCornerShape(RoundCorner, above, below, RoundCorner)
+    else RoundedCornerShape(above, RoundCorner, RoundCorner, below)
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(top = if (grouping.isFirst) MaterialTheme.spacing.small else 0.dp),
+            .padding(top = if (bubble.opensRun) MaterialTheme.spacing.medium else 2.dp)
+            .graphicsLayer {
+                transformOrigin = TransformOrigin(if (isMe) 1f else 0f, 1f)
+                scaleX = 0.4f + 0.6f * entrance.value
+                scaleY = scaleX
+                alpha = (entrance.value * 2).coerceIn(0f, 1f)
+            },
         horizontalAlignment = if (isMe) Alignment.End else Alignment.Start
     ) {
-        // Only the opening bubble of a run is attributed — repeating the name on
-        // every line is noise.
-        if (!isMe && grouping.isFirst) {
+        if (!isMe && showName && bubble.opensRun) {
             Text(
-                text = message.user,
+                message.user,
                 style = MaterialTheme.typography.labelMediumEmphasized,
-                modifier = Modifier.padding(
-                    start = MaterialTheme.spacing.medium,
-                    bottom = 2.dp
-                ),
-                color = MaterialTheme.colorScheme.primary
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = MaterialTheme.spacing.medium, bottom = 2.dp)
             )
         }
         Surface(
@@ -445,29 +431,22 @@ private fun MessageBubble(message: Message, isMe: Boolean, grouping: BubbleGroup
             else MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = if (isMe) MaterialTheme.colorScheme.onPrimary
             else MaterialTheme.colorScheme.onSurface,
-            // Constrained so bubbles stay readable when the detail pane goes wide on
-            // tablets instead of stretching to the full column.
-            modifier = Modifier.widthIn(max = 560.dp)
+            modifier = Modifier
+                // Leaves the other side visible, so that one sees at a glance who is speaking
+                .padding(start = if (isMe) 48.dp else 0.dp, end = if (isMe) 0.dp else 48.dp)
+                .widthIn(max = 560.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(
-                    horizontal = MaterialTheme.spacing.large,
-                    vertical = MaterialTheme.spacing.small + 2.dp
-                )
-            ) {
-                Text(
-                    text = message.message,
-                    style = MaterialTheme.typography.bodyLarge
-                )
-                // The clock only closes a run, matching how the sender name opens it.
-                if (grouping.isLast) {
+            Column(modifier = Modifier.padding(horizontal = MaterialTheme.spacing.large, vertical = 10.dp)) {
+                Text(message.message, style = MaterialTheme.typography.bodyLarge)
+                val time = remember(message.timestamp) { hourOf(message.timestamp) }
+                if (bubble.closesRun && time.isNotEmpty()) {
                     Text(
-                        text = displayTime,
+                        time,
                         style = MaterialTheme.typography.labelSmall,
+                        color = LocalContentColor.current.copy(alpha = 0.75f),
                         modifier = Modifier
                             .align(Alignment.End)
-                            .padding(top = 2.dp),
-                        color = LocalContentColor.current.copy(alpha = 0.7f)
+                            .padding(top = 2.dp)
                     )
                 }
             }
@@ -477,7 +456,188 @@ private fun MessageBubble(message: Message, isMe: Boolean, grouping: BubbleGroup
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ChangeSenderDialog(currentSender: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+private fun DayPill(date: LocalDate, modifier: Modifier = Modifier) {
+    // Read through the composition local so that it follows a change of language
+    val locale = LocalLocale.current
+    val formatter = remember(locale) { DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", locale.platformLocale) }
+    val today = LocalDate.now()
+    val text = when (date) {
+        today -> stringResource(R.string.date_today)
+        today.minusDays(1) -> stringResource(R.string.date_yesterday)
+        else -> date.format(formatter)
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = MaterialTheme.spacing.extraLarge, bottom = MaterialTheme.spacing.extraSmall),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            shape = CircleShape
+        ) {
+            Text(
+                text,
+                style = MaterialTheme.typography.labelMediumEmphasized,
+                modifier = Modifier.padding(horizontal = MaterialTheme.spacing.medium, vertical = 6.dp)
+            )
+        }
+    }
+}
+
+/** Where the answer will appear, while it is being written. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun TypingBubble(name: String, modifier: Modifier = Modifier) {
+    val description = stringResource(R.string.answering_named, name)
+    Surface(
+        shape = RoundedCornerShape(RoundCorner),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier
+            .padding(top = MaterialTheme.spacing.medium)
+            .semantics { contentDescription = description }
+    ) {
+        LoadingIndicator(
+            modifier = Modifier
+                .padding(horizontal = MaterialTheme.spacing.large, vertical = MaterialTheme.spacing.extraSmall)
+                .size(36.dp)
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun FailureCard(
+    failure: ScriptFailure,
+    onRetry: () -> Unit,
+    onSetUp: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = MaterialTheme.shapes.largeIncreased,
+        color = colors.errorContainer,
+        contentColor = colors.onErrorContainer,
+        modifier = modifier
+            .padding(top = MaterialTheme.spacing.medium)
+            .widthIn(max = 560.dp)
+            .fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(MaterialTheme.spacing.large)) {
+            Text(
+                stringResource(R.string.failure_label),
+                style = MaterialTheme.typography.titleMediumEmphasized
+            )
+            Text(
+                failure.describe(context),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(top = MaterialTheme.spacing.extraSmall)
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+                modifier = Modifier.padding(top = MaterialTheme.spacing.medium)
+            ) {
+                val main = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError)
+                if (failure.isSetupProblem) {
+                    Button(onClick = onSetUp, shapes = ButtonDefaults.shapes(), colors = main) {
+                        Text(stringResource(R.string.failure_how_to))
+                    }
+                    TextButton(
+                        onClick = onRetry,
+                        shapes = ButtonDefaults.shapes(),
+                        colors = ButtonDefaults.textButtonColors(contentColor = colors.onErrorContainer)
+                    ) { Text(stringResource(R.string.failure_retry)) }
+                } else {
+                    Button(onClick = onRetry, shapes = ButtonDefaults.shapes(), colors = main) {
+                        Text(stringResource(R.string.failure_retry))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun Composer(value: String, onValueChange: (String) -> Unit, onSend: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = MaterialTheme.spacing.medium, vertical = MaterialTheme.spacing.small),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small)
+    ) {
+        TextField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = { Text(stringResource(R.string.message_placeholder)) },
+            shape = RoundedCornerShape(28.dp),
+            colors = TextFieldDefaults.colors(
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            ),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            maxLines = 5,
+            modifier = Modifier.weight(1f)
+        )
+        val ready = value.isNotBlank()
+        val scale by animateFloatAsState(
+            targetValue = if (ready) 1f else 0.8f,
+            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+            label = "send"
+        )
+        FilledIconButton(
+            onClick = onSend,
+            // Round at rest, squarer under the finger
+            shapes = IconButtonDefaults.shapes(),
+            enabled = ready,
+            modifier = Modifier
+                .size(IconButtonDefaults.mediumContainerSize())
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+        ) {
+            Icon(
+                Icons.AutoMirrored.Rounded.Send,
+                contentDescription = stringResource(R.string.send_button),
+                modifier = Modifier.size(IconButtonDefaults.mediumIconSize)
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyChat(text: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(MaterialTheme.spacing.section),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        MorphingHero(
+            icon = Icons.Rounded.Forum,
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+        )
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = MaterialTheme.spacing.extraLarge)
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ChangeSenderDialog(currentSender: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var name by remember { mutableStateOf(currentSender) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -495,7 +655,7 @@ fun ChangeSenderDialog(currentSender: String, onDismiss: () -> Unit, onConfirm: 
         },
         confirmButton = {
             TextButton(
-                onClick = { if (name.isNotBlank()) onConfirm(name) },
+                onClick = { onConfirm(name.trim()) },
                 shapes = ButtonDefaults.shapes(),
                 enabled = name.isNotBlank()
             ) {
@@ -503,9 +663,7 @@ fun ChangeSenderDialog(currentSender: String, onDismiss: () -> Unit, onConfirm: 
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(R.string.cancel_button))
-            }
+            TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.cancel_button)) }
         }
     )
 }

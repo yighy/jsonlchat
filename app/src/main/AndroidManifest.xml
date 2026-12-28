@@ -2,9 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Defined by Termux: lets this app launch the scripts the user has set. -->
+    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
+
+    <queries>
+        <package android:name="com.termux" />
+    </queries>
 
     <application
         android:name=".MainApplication"
@@ -31,11 +35,19 @@
             </intent-filter>
         </activity>
 
-        <service
-            android:name=".service.ChatMonitorService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
+        <!-- Exported for scripts of other apps. It ignores the content of the broadcast. -->
+        <receiver
+            android:name=".service.PokeReceiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="com.yighy.jsonlchat.POKE" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".script.ScriptResultReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".service.ReplyReceiver"

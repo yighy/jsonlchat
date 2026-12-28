@@ -1,51 +1,54 @@
 package com.yighy.jsonlchat.ui.screens
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.FolderOff
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.NotificationsOff
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.*
-import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import com.yighy.jsonlchat.MainApplication
 import com.yighy.jsonlchat.R
 import com.yighy.jsonlchat.model.Channel
-import com.yighy.jsonlchat.ui.components.identityPolygonFor
+import com.yighy.jsonlchat.ui.components.ChannelAvatar
+import com.yighy.jsonlchat.ui.components.GroupGap
 import com.yighy.jsonlchat.ui.components.MorphingHero
-import com.yighy.jsonlchat.ui.components.rememberMorphingShape
+import com.yighy.jsonlchat.ui.components.groupedBackground
+import com.yighy.jsonlchat.ui.components.groupedListItemColors
+import com.yighy.jsonlchat.ui.components.groupedListItemShapes
+import com.yighy.jsonlchat.ui.components.groupedTopBarColors
 import com.yighy.jsonlchat.ui.theme.spacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -53,194 +56,160 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import java.util.Locale
-import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ChannelListScreen(
     workspaceUri: String,
     isMonitoringEnabled: Boolean,
+    defaultUser: String,
     fileChanges: Flow<Unit>,
     selectedChannelUri: String?,
-    onMonitoringToggled: (Boolean) -> Unit,
     onWorkspaceSelected: (Uri) -> Unit,
     onChannelClick: (Channel) -> Unit,
     onSettingsClick: () -> Unit
 ) {
     val context = LocalContext.current
-    val repository = (context.applicationContext as MainApplication).workspaceRepository
+    val app = context.applicationContext as MainApplication
+    val repository = app.workspaceRepository
     val scope = rememberCoroutineScope()
-
-    var channels by remember { mutableStateOf<List<Channel>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
-    var accessLost by remember { mutableStateOf(false) }
-    var showCreateDialog by remember { mutableStateOf(false) }
-    var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
-
     val treeUri = remember(workspaceUri) { Uri.parse(workspaceUri) }
 
-    val notificationLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        if (isGranted) {
-            onMonitoringToggled(true)
-        }
-    }
+    // null until the first reading
+    var channels by remember(workspaceUri) { mutableStateOf<List<Channel>?>(null) }
+    var accessLost by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    var showCreateDialog by remember { mutableStateOf(false) }
+
+    val answering by app.scriptRunner.answering.collectAsState()
+    val failures by app.settingsRepository.scriptFailures.collectAsState(initial = emptyMap())
 
     val folderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        if (uri != null) onWorkspaceSelected(uri)
-    }
+    ) { uri -> if (uri != null) onWorkspaceSelected(uri) }
 
     suspend fun refresh() {
         accessLost = withContext(Dispatchers.IO) { !repository.hasWorkspaceAccess(treeUri) }
-        if (!accessLost) {
-            channels = repository.loadChannels(treeUri)
-        }
+        if (!accessLost) channels = app.messageWatcher.loadChannels()
     }
 
-    LaunchedEffect(workspaceUri) {
-        isLoading = true
+    // Also read again when a chat is opened or closed, as that changes what is unread
+    LaunchedEffect(workspaceUri, selectedChannelUri) {
         refresh()
-        isLoading = false
-
         fileChanges.collectLatest { refresh() }
     }
 
-    fun requestMonitoring(wanted: Boolean) {
-        if (wanted &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(
-                context, Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            onMonitoringToggled(wanted)
-        }
-    }
-
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val listState = rememberLazyListState()
-
-    // The FAB retracts once the list has scrolled away from the top, and comes back at the end
-    // of the list so it is never permanently out of reach.
-    val fabVisible by remember {
-        derivedStateOf { listState.firstVisibleItemIndex == 0 || !listState.canScrollForward }
-    }
-
-    BackHandler(fabMenuExpanded) { fabMenuExpanded = false }
-
     Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = groupedBackground,
         topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text(stringResource(R.string.conversations_title)) },
-                subtitle = {
+            TopAppBar(
+                title = {
                     Text(
-                        text = stringResource(
-                            if (isMonitoringEnabled) R.string.monitoring_active else R.string.monitoring_paused
-                        ),
-                        color = if (isMonitoringEnabled) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
+                        stringResource(R.string.conversations_title),
+                        style = MaterialTheme.typography.headlineMediumEmphasized
                     )
                 },
+                colors = groupedTopBarColors(),
                 actions = {
-                    // AppBarRow's DSL is a plain builder, not a composable scope, so the
-                    // labels have to be resolved before entering it.
-                    val monitoringLabel = stringResource(R.string.monitoring_title)
-                    val settingsLabel = stringResource(R.string.settings_title)
-                    // AppBarRow spills actions into an overflow menu when the pane is too
-                    // narrow to hold them — the list pane gets squeezed on foldables.
-                    AppBarRow(maxItemCount = 2) {
-                        toggleableItem(
-                            checked = isMonitoringEnabled,
-                            onCheckedChange = ::requestMonitoring,
-                            icon = {
-                                Icon(
-                                    if (isMonitoringEnabled) Icons.Rounded.NotificationsActive
-                                    else Icons.Rounded.NotificationsOff,
-                                    contentDescription = null
-                                )
-                            },
-                            label = monitoringLabel
-                        )
-                        clickableItem(
-                            onClick = onSettingsClick,
-                            icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
-                            label = settingsLabel
+                    if (!isMonitoringEnabled) {
+                        IconButton(onClick = onSettingsClick, shapes = IconButtonDefaults.shapes()) {
+                            Icon(
+                                Icons.Rounded.NotificationsOff,
+                                contentDescription = stringResource(R.string.monitoring_paused)
+                            )
+                        }
+                    }
+                    IconButton(onClick = onSettingsClick, shapes = IconButtonDefaults.shapes()) {
+                        Icon(
+                            Icons.Rounded.Settings,
+                            contentDescription = stringResource(R.string.settings_title)
                         )
                     }
-                },
-                scrollBehavior = scrollBehavior
+                }
             )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showCreateDialog = true },
+                modifier = Modifier.animateFloatingActionButton(
+                    visible = !accessLost && channels != null,
+                    alignment = Alignment.BottomEnd
+                )
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.new_chat))
+            }
         }
     ) { padding ->
-        Box(
+        val pull = rememberPullToRefreshState()
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            state = pull,
+            indicator = {
+                PullToRefreshDefaults.LoadingIndicator(
+                    state = pull,
+                    isRefreshing = refreshing,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            },
+            onRefresh = {
+                scope.launch {
+                    refreshing = true
+                    app.messageWatcher.scan()
+                    refresh()
+                    refreshing = false
+                }
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
         ) {
+            val list = channels
             when {
-                accessLost -> AccessLostCard(onPickFolder = { folderPicker.launch(null) })
+                accessLost -> ListNote(
+                    icon = Icons.Rounded.FolderOff,
+                    title = stringResource(R.string.workspace_access_lost),
+                    actionLabel = stringResource(R.string.change_workspace),
+                    onAction = { folderPicker.launch(null) }
+                )
 
-                isLoading -> Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    ContainedLoadingIndicator()
-                }
+                list == null -> Unit
 
-                channels.isEmpty() -> EmptyChannelsState()
+                list.isEmpty() -> ListNote(
+                    icon = Icons.Rounded.Forum,
+                    title = stringResource(R.string.no_conversations),
+                    text = stringResource(R.string.no_conversations_hint),
+                    actionLabel = stringResource(R.string.new_chat),
+                    onAction = { showCreateDialog = true }
+                )
 
                 else -> LazyColumn(
-                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        start = MaterialTheme.spacing.large,
-                        end = MaterialTheme.spacing.large,
+                        start = MaterialTheme.spacing.medium,
+                        end = MaterialTheme.spacing.medium,
                         top = MaterialTheme.spacing.small,
-                        bottom = 120.dp
+                        // Keeps the last row clear of the button
+                        bottom = 96.dp
                     ),
-                    // Grouped list: items sit 2dp apart so the segmented corner treatment
-                    // reads as one continuous container rather than separate cards.
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.spacedBy(GroupGap)
                 ) {
-                    itemsIndexed(channels, key = { _, channel -> channel.uri }) { index, channel ->
-                        ChannelItem(
-                            channel = channel,
+                    itemsIndexed(list, key = { _, channel -> channel.uri }) { index, channel ->
+                        ChannelRow(
                             index = index,
-                            count = channels.size,
+                            count = list.size,
+                            channel = channel,
+                            me = defaultUser,
+                            isAnswering = channel.uri in answering,
+                            hasFailed = channel.uri in failures,
                             selected = channel.uri == selectedChannelUri,
-                            onClick = { onChannelClick(channel) }
+                            onClick = { onChannelClick(channel) },
+                            modifier = Modifier.animateItem(
+                                placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec()
+                            )
                         )
                     }
                 }
-            }
-
-            if (!accessLost) {
-                ChannelListFabMenu(
-                    modifier = Modifier.align(Alignment.BottomEnd),
-                    expanded = fabMenuExpanded,
-                    fabVisible = fabVisible,
-                    onExpandedChange = { fabMenuExpanded = it },
-                    onCreateChannel = {
-                        fabMenuExpanded = false
-                        showCreateDialog = true
-                    },
-                    onRefresh = {
-                        fabMenuExpanded = false
-                        scope.launch { refresh() }
-                    },
-                    onChangeFolder = {
-                        fabMenuExpanded = false
-                        folderPicker.launch(null)
-                    }
-                )
             }
         }
     }
@@ -251,8 +220,7 @@ fun ChannelListScreen(
             onCreate = { name ->
                 showCreateDialog = false
                 scope.launch {
-                    val created = repository.createChannel(treeUri, name)
-                    if (created == null) {
+                    if (repository.createChannel(treeUri, name) == null) {
                         Toast.makeText(context, R.string.create_channel_failed, Toast.LENGTH_LONG).show()
                     } else {
                         refresh()
@@ -263,240 +231,217 @@ fun ChannelListScreen(
     }
 }
 
-/**
- * The expressive FAB menu: the primary action stays a single tap away while the secondary
- * workspace actions fan out above it, instead of being buried in the app bar overflow.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun ChannelListFabMenu(
-    expanded: Boolean,
-    fabVisible: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-    onCreateChannel: () -> Unit,
-    onRefresh: () -> Unit,
-    onChangeFolder: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    FloatingActionButtonMenu(
-        modifier = modifier,
-        expanded = expanded,
-        button = {
-            ToggleFloatingActionButton(
-                checked = expanded,
-                onCheckedChange = onExpandedChange,
-                modifier = Modifier.animateFloatingActionButton(
-                    visible = fabVisible || expanded,
-                    alignment = Alignment.BottomEnd
-                )
-            ) {
-                val icon by remember {
-                    derivedStateOf {
-                        if (checkedProgress > 0.5f) Icons.Rounded.Close else Icons.Rounded.Add
-                    }
-                }
-                Icon(
-                    painter = rememberVectorPainter(icon),
-                    contentDescription = stringResource(R.string.workspace_actions),
-                    modifier = Modifier.animateIcon({ checkedProgress })
-                )
-            }
-        }
-    ) {
-        FloatingActionButtonMenuItem(
-            onClick = onCreateChannel,
-            icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-            text = { Text(stringResource(R.string.new_chat)) }
-        )
-        FloatingActionButtonMenuItem(
-            onClick = onRefresh,
-            icon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
-            text = { Text(stringResource(R.string.refresh_now)) }
-        )
-        FloatingActionButtonMenuItem(
-            onClick = onChangeFolder,
-            icon = { Icon(Icons.Rounded.CreateNewFolder, contentDescription = null) },
-            text = { Text(stringResource(R.string.change_workspace)) }
-        )
-    }
-}
-
-@Composable
-private fun AccessLostCard(onPickFolder: () -> Unit) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(MaterialTheme.spacing.large),
-        shape = MaterialTheme.shapes.extraLargeIncreased,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-    ) {
-        Column(
-            modifier = Modifier.padding(MaterialTheme.spacing.extraLarge),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Icon(
-                Icons.Rounded.FolderOff,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.size(40.dp)
-            )
-            Spacer(modifier = Modifier.height(MaterialTheme.spacing.medium))
-            Text(
-                stringResource(R.string.workspace_access_lost),
-                style = MaterialTheme.typography.bodyLarge,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onErrorContainer
-            )
-            Spacer(modifier = Modifier.height(MaterialTheme.spacing.extraLarge))
-            Button(
-                onClick = onPickFolder,
-                shapes = ButtonDefaults.shapes(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.onErrorContainer,
-                    contentColor = MaterialTheme.colorScheme.errorContainer
-                )
-            ) {
-                Text(stringResource(R.string.change_workspace))
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyChannelsState() {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(MaterialTheme.spacing.section),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        MorphingHero(
-            icon = Icons.Rounded.FolderOpen,
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-        )
-        Spacer(modifier = Modifier.height(MaterialTheme.spacing.extraLarge))
-        Text(
-            stringResource(R.string.no_conversations),
-            style = MaterialTheme.typography.headlineSmallEmphasized,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(MaterialTheme.spacing.small))
-        Text(
-            stringResource(R.string.no_conversations_hint),
-            style = MaterialTheme.typography.bodyMedium,
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
+/** What the second line of a row says. */
+private sealed interface RowStatus {
+    data object Answering : RowStatus
+    data object Failed : RowStatus
+    data class Preview(val text: String) : RowStatus
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ChannelItem(
-    channel: Channel,
+private fun ChannelRow(
     index: Int,
     count: Int,
+    channel: Channel,
+    me: String,
+    isAnswering: Boolean,
+    hasFailed: Boolean,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val isUnread = channel.unread.isNotEmpty()
+    val status = when {
+        isAnswering -> RowStatus.Answering
+        hasFailed -> RowStatus.Failed
+        else -> RowStatus.Preview(previewOf(channel, me))
+    }
+    val slide = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+    val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
 
     ListItem(
         selected = selected,
         onClick = onClick,
-        interactionSource = interactionSource,
-        // The first and last rows keep the group's outer radius; the rows between them
-        // square off, so a run of conversations reads as one container.
-        shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
-        colors = ListItemDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer
-        ),
-        leadingContent = {
-            ChannelAvatar(name = channel.name, morphed = pressed || selected)
+        shapes = groupedListItemShapes(index, count),
+        colors = groupedListItemColors(),
+        verticalAlignment = Alignment.CenterVertically,
+        contentPadding = PaddingValues(horizontal = MaterialTheme.spacing.large, vertical = 14.dp),
+        modifier = modifier,
+        leadingContent = { ChannelAvatar(channel.name, active = isAnswering) },
+        supportingContent = {
+            AnimatedContent(
+                targetState = status,
+                transitionSpec = {
+                    (slideInVertically(slide) { it } + fadeIn(fade)) togetherWith
+                        (slideOutVertically(slide) { -it } + fadeOut(fade))
+                },
+                label = "status"
+            ) {
+                Text(
+                    text = when (it) {
+                        RowStatus.Answering -> stringResource(R.string.answering)
+                        RowStatus.Failed -> stringResource(R.string.failure_label)
+                        is RowStatus.Preview -> it.text
+                    },
+                    style = typography.bodyMedium,
+                    fontWeight = if (isUnread) FontWeight.SemiBold else null,
+                    color = when {
+                        it == RowStatus.Answering -> colors.primary
+                        it == RowStatus.Failed -> colors.error
+                        isUnread -> colors.onSurface
+                        else -> colors.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         },
         trailingContent = {
-            Text(
-                text = formatChannelTime(channel.lastMessage?.timestamp),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        },
-        supportingContent = {
-            Text(
-                text = channel.lastMessage?.let { "${it.user}: ${it.message}" }
-                    ?: stringResource(R.string.no_messages_yet),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        },
-        content = {
-            Text(
-                text = channel.name,
-                style = if (selected) MaterialTheme.typography.titleMediumEmphasized
-                else MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall)
+            ) {
+                val timeColor by animateColorAsState(
+                    if (isUnread) colors.primary else colors.onSurfaceVariant,
+                    MaterialTheme.motionScheme.defaultEffectsSpec(),
+                    label = "time"
+                )
+                Text(
+                    channel.lastMessage?.let { shortTime(it.timestamp) }.orEmpty(),
+                    style = typography.labelMedium,
+                    color = timeColor
+                )
+                UnreadBadge(channel.unread.size)
+            }
         }
-    )
-}
-
-/**
- * A conversation's identity mark: a polygon derived from its name that relaxes into a circle
- * while the row is pressed or selected.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun ChannelAvatar(name: String, morphed: Boolean) {
-    val palette = listOf(
-        MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer,
-        MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer,
-        MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
-    )
-    val (container, onContainer) = palette[abs(name.hashCode()) % palette.size]
-
-    val shape = rememberMorphingShape(
-        start = identityPolygonFor(name),
-        end = MaterialShapes.Circle,
-        morphed = morphed
-    )
-
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .clip(shape)
-            .background(container),
-        contentAlignment = Alignment.Center
     ) {
         Text(
-            text = name.take(1).uppercase(),
-            style = MaterialTheme.typography.titleMediumEmphasized,
-            color = onContainer
+            channel.name,
+            style = typography.titleMedium,
+            fontWeight = if (isUnread) FontWeight.Bold else null,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
-private fun formatChannelTime(timestamp: String?): String {
-    if (timestamp == null) return ""
-    val dateTime = try {
-        LocalDateTime.parse(timestamp)
-    } catch (e: Exception) {
-        return ""
+/** Springs in with the first unread message; the count rolls when others follow. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun UnreadBadge(count: Int) {
+    // Kept for the time the badge takes to leave
+    var shown by remember { mutableIntStateOf(count) }
+    if (count > 0) shown = count
+    val spring = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val slide = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()
+    val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    AnimatedVisibility(
+        visible = count > 0,
+        enter = scaleIn(spring) + fadeIn(fade),
+        exit = scaleOut(fade) + fadeOut(fade)
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            shape = CircleShape
+        ) {
+            AnimatedContent(
+                targetState = shown,
+                transitionSpec = {
+                    (slideInVertically(slide) { it } + fadeIn(fade)) togetherWith
+                        (slideOutVertically(slide) { -it } + fadeOut(fade))
+                },
+                label = "count"
+            ) {
+                Text(
+                    if (it > 99) "99+" else it.toString(),
+                    style = MaterialTheme.typography.labelMediumEmphasized,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .widthIn(min = 24.dp)
+                        .padding(horizontal = 6.dp, vertical = MaterialTheme.spacing.extraSmall)
+                )
+            }
+        }
     }
-    return if (dateTime.toLocalDate() == LocalDate.now()) {
-        dateTime.format(DateTimeFormatter.ofPattern("HH:mm"))
-    } else {
-        dateTime.format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()))
+}
+
+@Composable
+private fun previewOf(channel: Channel, me: String): String {
+    val last = channel.lastMessage ?: return stringResource(R.string.no_messages_yet)
+    val text = last.message.replace('\n', ' ')
+    return when {
+        last.user == me -> stringResource(R.string.preview_from, stringResource(R.string.you), text)
+        // The conversation already bears that name
+        last.user.equals(channel.name, ignoreCase = true) -> text
+        else -> stringResource(R.string.preview_from, last.user, text)
+    }
+}
+
+private fun shortTime(timestamp: String): String {
+    val time = parseTimestamp(timestamp) ?: return ""
+    return if (time.toLocalDate() == LocalDate.now()) hourOf(timestamp)
+    else time.format(DateTimeFormatter.ofPattern("d MMM"))
+}
+
+/** Stands in for the list when there is none; scrollable so that it can still be pulled. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ListNote(
+    icon: ImageVector,
+    title: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+    text: String? = null
+) {
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        item {
+            Column(
+                modifier = Modifier
+                    .fillParentMaxSize()
+                    .padding(MaterialTheme.spacing.section),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                MorphingHero(
+                    icon = icon,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleLargeEmphasized,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = MaterialTheme.spacing.extraLarge)
+                )
+                if (text != null) {
+                    Text(
+                        text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = MaterialTheme.spacing.small)
+                    )
+                }
+                Button(
+                    onClick = onAction,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.padding(top = MaterialTheme.spacing.extraLarge)
+                ) {
+                    Text(actionLabel)
+                }
+            }
+        }
     }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun CreateChannelDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
+private fun CreateChannelDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -513,7 +458,7 @@ fun CreateChannelDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
         },
         confirmButton = {
             TextButton(
-                onClick = { if (name.isNotBlank()) onCreate(name.trim()) },
+                onClick = { onCreate(name.trim()) },
                 shapes = ButtonDefaults.shapes(),
                 enabled = name.isNotBlank()
             ) {
@@ -521,9 +466,7 @@ fun CreateChannelDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(R.string.cancel_button))
-            }
+            TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.cancel_button)) }
         }
     )
 }

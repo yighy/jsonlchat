@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.yighy.jsonlchat.data.SettingsRepository
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -16,6 +17,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val workspaceUri: StateFlow<String?> = settingsRepository.workspaceUri
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    suspend fun hasWorkspace(): Boolean = settingsRepository.workspaceUri.first() != null
 
     val defaultUserName: StateFlow<String> = settingsRepository.defaultUserName
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "Guest")
@@ -35,14 +38,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val pollForegroundSec: StateFlow<Int> = settingsRepository.pollForegroundSec
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsRepository.DEFAULT_POLL_FOREGROUND_SEC)
 
-    val pollBackgroundSec: StateFlow<Int> = settingsRepository.pollBackgroundSec
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsRepository.DEFAULT_POLL_BACKGROUND_SEC)
-
     val fileChanges = settingsRepository.fileChanges
-
-    fun setOpenedChannel(uri: String?) {
-        settingsRepository.setCurrentOpenChannel(uri)
-    }
 
     /** Persists the SAF grant then stores the tree URI as the workspace. */
     fun selectWorkspace(treeUri: Uri) {
@@ -85,12 +81,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setPollForegroundSec(seconds: Int) {
         viewModelScope.launch {
             settingsRepository.setPollForegroundSec(seconds)
-        }
-    }
-
-    fun setPollBackgroundSec(seconds: Int) {
-        viewModelScope.launch {
-            settingsRepository.setPollBackgroundSec(seconds)
         }
     }
 }
