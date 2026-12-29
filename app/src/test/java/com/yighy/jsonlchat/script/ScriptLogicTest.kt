@@ -86,4 +86,33 @@ class ScriptLogicTest {
         assertEquals(MAX_WAIT_MS, launchTime(firstAt = 0, now = MAX_WAIT_MS - 1))
         assertEquals(MAX_WAIT_MS + 5, launchTime(firstAt = 0, now = MAX_WAIT_MS + 5))
     }
+
+    private val offline = ScriptFailure(Reason.SCRIPT_FAILED, "offline")
+
+    @Test
+    fun aFailedCheckIsTheLastRun() {
+        val history = afterCheck(null, 1_000, offline)
+        assertEquals(offline, history.lastFailure)
+        assertNull("already told as the last run", pastFailure(history, 2_000))
+    }
+
+    @Test
+    fun aFailureIsStillToldOnceLaterChecksGoWell() {
+        val history = afterCheck(afterCheck(null, 1_000, offline), 5_000, null)
+        assertNull(history.lastFailure)
+        assertEquals(5_000L, history.lastAt)
+        assertEquals(1_000L, history.failedAt)
+        assertEquals(offline, pastFailure(history, 6_000))
+    }
+
+    @Test
+    fun anOldFailureIsForgotten() {
+        val history = afterCheck(afterCheck(null, 1_000, offline), 5_000, null)
+        assertNull(pastFailure(history, 1_000 + 24 * 60 * 60_000L))
+    }
+
+    @Test
+    fun checksThatGoWellHaveNothingToTell() {
+        assertNull(pastFailure(afterCheck(null, 1_000, null), 2_000))
+    }
 }

@@ -77,9 +77,7 @@ class MainActivity : ComponentActivity() {
             val themePreference by viewModel.themePreference.collectAsState()
             val defaultUser by viewModel.defaultUserName.collectAsState()
             val isMonitoringEnabled by viewModel.isMonitoringEnabled.collectAsState()
-            val isInstantPushEnabled by viewModel.isInstantPushEnabled.collectAsState()
             val maxMessages by viewModel.maxMessages.collectAsState()
-            val pollForegroundSec by viewModel.pollForegroundSec.collectAsState()
             val incomingIntent by intentFlow.collectAsState()
 
             val isDarkTheme = when (themePreference) {
@@ -189,15 +187,11 @@ class MainActivity : ComponentActivity() {
                                             currentTheme = themePreference,
                                             maxMessages = maxMessages,
                                             isMonitoringEnabled = isMonitoringEnabled,
-                                            isInstantPushEnabled = isInstantPushEnabled,
-                                            pollForegroundSec = pollForegroundSec,
                                             onDefaultUserChanged = { viewModel.setDefaultUserName(it) },
                                             onWorkspaceSelected = { viewModel.selectWorkspace(it) },
                                             onThemeChanged = { viewModel.setThemePreference(it) },
                                             onMaxMessagesChanged = { viewModel.setMaxMessages(it) },
                                             onMonitoringToggled = { viewModel.setMonitoringEnabled(it) },
-                                            onInstantPushToggled = { viewModel.setInstantPushEnabled(it) },
-                                            onPollForegroundChanged = { viewModel.setPollForegroundSec(it) },
                                             onBack = { backStack.removeAt(backStack.size - 1) }
                                         )
                                     }

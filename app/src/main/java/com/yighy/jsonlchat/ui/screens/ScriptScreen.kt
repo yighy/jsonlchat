@@ -9,6 +9,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
+import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -39,9 +40,11 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.yighy.jsonlchat.MainApplication
 import com.yighy.jsonlchat.R
+import com.yighy.jsonlchat.model.CheckHistory
 import com.yighy.jsonlchat.model.ScriptConfig
 import com.yighy.jsonlchat.script.ScriptRunner
 import com.yighy.jsonlchat.script.TermuxLauncher
+import com.yighy.jsonlchat.script.pastFailure
 import com.yighy.jsonlchat.ui.components.GroupGap
 import com.yighy.jsonlchat.ui.components.GroupTitle
 import com.yighy.jsonlchat.ui.components.GroupedSurface
@@ -75,6 +78,8 @@ fun ScriptScreen(channelName: String, channelUri: String, onBack: () -> Unit) {
         if (reply == null) reply = config.replyCommand
         if (check == null) check = config.checkCommand
     }
+
+    val histories by app.settingsRepository.checkHistories.collectAsState(initial = emptyMap())
 
     // Read again on return, as all of them may have been changed in the system settings
     var installed by remember { mutableStateOf(true) }
@@ -170,7 +175,10 @@ fun ScriptScreen(channelName: String, channelUri: String, onBack: () -> Unit) {
             )
             Spacer(modifier = Modifier.height(MaterialTheme.spacing.extraLarge))
 
-            GroupedSurface(0, 2) {
+            val history = histories[channelUri]
+            val isChecked = !saved?.checkCommand.isNullOrBlank() && !check.isNullOrBlank()
+            val rows = if (isChecked) 3 else 2
+            GroupedSurface(0, rows) {
                 CommandField(
                     value = reply.orEmpty(),
                     onValueChange = { reply = it },
@@ -180,7 +188,7 @@ fun ScriptScreen(channelName: String, channelUri: String, onBack: () -> Unit) {
                 )
             }
             Spacer(modifier = Modifier.height(GroupGap))
-            GroupedSurface(1, 2) {
+            GroupedSurface(1, rows) {
                 CommandField(
                     value = check.orEmpty(),
                     onValueChange = { check = it },
@@ -188,6 +196,10 @@ fun ScriptScreen(channelName: String, channelUri: String, onBack: () -> Unit) {
                     hint = stringResource(R.string.script_check_hint),
                     example = "cd ~/bot && python bot.py check"
                 )
+            }
+            if (isChecked) {
+                Spacer(modifier = Modifier.height(GroupGap))
+                GroupedSurface(2, rows) { LastRun(history) }
             }
             Spacer(modifier = Modifier.height(MaterialTheme.spacing.extraLarge))
 
@@ -341,6 +353,68 @@ private fun TermuxTest(
         )
     }
 }
+
+/** When the command to speak first was last run, and how it went: it is silent otherwise. */
+@Composable
+private fun LastRun(history: CheckHistory?) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(history) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(15_000)
+        }
+    }
+    Column(
+        modifier = Modifier.padding(MaterialTheme.spacing.large),
+        verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium)
+    ) {
+        when {
+            history == null -> RunNote(
+                stringResource(R.string.last_run_title), stringResource(R.string.last_run_none)
+            )
+
+            history.lastFailure != null -> RunNote(
+                stringResource(R.string.last_run_failed_title),
+                timeAgo(history.lastAt, now) + "\n" + history.lastFailure.describe(LocalContext.current),
+                isError = true
+            )
+
+            else -> {
+                RunNote(
+                    stringResource(R.string.last_run_title),
+                    stringResource(R.string.last_run_ok, timeAgo(history.lastAt, now))
+                )
+                pastFailure(history, now)?.let {
+                    RunNote(
+                        stringResource(R.string.past_failure_title),
+                        timeAgo(history.failedAt ?: 0, now) + "\n" + it.describe(LocalContext.current)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RunNote(title: String, text: String, isError: Boolean = false) {
+    Column {
+        Text(
+            title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun timeAgo(at: Long, now: Long): String =
+    if (now - at < DateUtils.MINUTE_IN_MILLIS) stringResource(R.string.just_now)
+    else DateUtils.getRelativeTimeSpanString(at, now, DateUtils.MINUTE_IN_MILLIS).toString()
 
 @Composable
 private fun CommandField(

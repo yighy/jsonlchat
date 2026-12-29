@@ -44,10 +44,10 @@ The app watches the folder and notifies you when a message from someone else app
 - **Notifications with inline reply** — answer directly from the notification shade, full conversation history in the notification
 - **Scripts launched by the app** — tie a conversation to a command, and the app runs it in [Termux](https://termux.dev/) when you write, or now and then to let it speak first ([how](#letting-the-app-run-your-script))
 - **Nothing running in the background** — no permanent service or notification: the app is woken by a broadcast from your script, and otherwise looks at the folder about every 15 minutes
-- **Instant push** — writers on the same device can broadcast `com.yighy.jsonlchat.POKE` after appending, even with the app closed; can be turned off in Settings
+- **Instant push** — writers on the same device can broadcast `com.yighy.jsonlchat.POKE` after appending, even with the app closed
 - **Material 3 Expressive** — message bubbles grouped by burst, unread badges, shapes that morph while an answer is being written, spring animations; dynamic color (Material You), light/dark/system theme, list-detail layout on tablets and foldables
 - **English and French**
-- **Message history cap** — optionally keep only the last N messages per conversation (trimming runs lazily, ~20% past the limit, so appends stay cheap)
+- **Message history cap** — optionally keep only the last 5,000, 1,000 or 500 messages of each conversation; older ones are deleted from the files (trimming runs lazily, ~20% past the limit, so appends stay cheap)
 
 ## Getting started
 
@@ -74,14 +74,14 @@ While the app is open it looks at the folder every few seconds; once closed, abo
 am broadcast -a com.yighy.jsonlchat.POKE -p com.yighy.jsonlchat
 ```
 
-The broadcast wakes the app even when it is closed. It carries nothing and only makes the app read the folder again, so other apps can do no harm with it. It can be turned off in **Settings → New messages → Instant push** (on by default).
+The broadcast wakes the app even when it is closed. It carries nothing and only makes the app read the folder again, so other apps can do no harm with it.
 
 ### Letting the app run your script
 
 A script need not stay in a loop to answer. In a conversation, open **⋮ → Script** and give:
 
 - **Command to answer**, e.g. `cd ~/bot && python bot.py reply`. It is run a few seconds after your last message, so that a burst gets one answer. It should read the file, append its answer and stop.
-- **Command to speak first** (optional), e.g. `cd ~/bot && python bot.py check`. It is run about every 30 minutes, day and night, and decides by itself whether to write. Tap **Allow** under *Battery* on the same screen: otherwise Android may hold it back for hours when you seldom open the app. Even so, a run can come late while the phone sleeps.
+- **Command to speak first** (optional), e.g. `cd ~/bot && python bot.py check`. It is run about every 30 minutes, day and night, and decides by itself whether to write. Tap **Allow** under *Battery* on the same screen: otherwise Android may hold it back for hours when you seldom open the app. Even so, a run can come late while the phone sleeps. The screen shows when it was last run, and what went wrong if it failed.
 
 Termux needs two things, once: the permission asked by that screen, and `allow-external-apps=true` in `~/.termux/termux.properties`. The **Test** button tells whether both are in place. Termux needn't be open.
 

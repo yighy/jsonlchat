@@ -4,13 +4,11 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -23,27 +21,26 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.yighy.jsonlchat.MainApplication
 import com.yighy.jsonlchat.R
 import com.yighy.jsonlchat.data.SettingsRepository
 import com.yighy.jsonlchat.ui.components.GroupGap
-import com.yighy.jsonlchat.ui.components.GroupedSurface
 import com.yighy.jsonlchat.ui.components.groupedBackground
 import com.yighy.jsonlchat.ui.components.groupedListItemColors
 import com.yighy.jsonlchat.ui.components.groupedListItemShapes
 import com.yighy.jsonlchat.ui.components.groupedTopBarColors
 import com.yighy.jsonlchat.ui.theme.spacing
-import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -53,22 +50,17 @@ fun SettingsScreen(
     currentTheme: String,
     maxMessages: Int?,
     isMonitoringEnabled: Boolean,
-    isInstantPushEnabled: Boolean,
-    pollForegroundSec: Int,
     onDefaultUserChanged: (String) -> Unit,
     onWorkspaceSelected: (Uri) -> Unit,
     onThemeChanged: (SettingsRepository.ThemeConfig) -> Unit,
     onMaxMessagesChanged: (Int?) -> Unit,
     onMonitoringToggled: (Boolean) -> Unit,
-    onInstantPushToggled: (Boolean) -> Unit,
-    onPollForegroundChanged: (Int) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val workspaceRepository = (context.applicationContext as MainApplication).workspaceRepository
 
     var userName by remember { mutableStateOf(currentDefaultUser) }
-    var localMaxMessages by remember { mutableStateOf(maxMessages) }
 
     val workspaceName = remember(workspaceUri) {
         workspaceUri?.let { workspaceRepository.workspaceDisplayName(Uri.parse(it)) } ?: ""
@@ -96,13 +88,6 @@ fun SettingsScreen(
         }
     }
 
-    val handleBack = {
-        onMaxMessagesChanged(localMaxMessages)
-        onBack()
-    }
-
-    BackHandler(onBack = handleBack)
-
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     Scaffold(
@@ -112,7 +97,7 @@ fun SettingsScreen(
             LargeFlexibleTopAppBar(
                 title = { Text(stringResource(R.string.settings_title)) },
                 navigationIcon = {
-                    IconButton(onClick = handleBack, shapes = IconButtonDefaults.shapes()) {
+                    IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes()) {
                         Icon(
                             Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = stringResource(R.string.back_button)
@@ -154,7 +139,7 @@ fun SettingsScreen(
                 ListItem(
                     checked = isMonitoringEnabled,
                     onCheckedChange = ::toggleMonitoring,
-                    shapes = groupedListItemShapes(0, 3),
+                    shapes = groupedListItemShapes(0, 1),
                     colors = groupedListItemColors(),
                     supportingContent = { Text(stringResource(R.string.monitoring_description)) },
                     // The row itself is the toggle target, so the switch only mirrors state.
@@ -162,58 +147,10 @@ fun SettingsScreen(
                     content = { Text(stringResource(R.string.monitoring_title)) }
                 )
 
-                var fgValue by remember(pollForegroundSec) { mutableFloatStateOf(pollForegroundSec.toFloat()) }
-                SliderRow(
-                    index = 1,
-                    count = 3,
-                    label = stringResource(R.string.poll_foreground_label),
-                    value = stringResource(R.string.seconds_value, fgValue.roundToInt()),
-                    sliderValue = fgValue,
-                    onValueChange = { fgValue = it },
-                    valueRange = 1f..15f,
-                    steps = 13,
-                    onValueChangeFinished = { onPollForegroundChanged(fgValue.roundToInt()) }
-                )
-
-                ListItem(
-                    checked = isInstantPushEnabled,
-                    onCheckedChange = onInstantPushToggled,
-                    shapes = groupedListItemShapes(2, 3),
-                    colors = groupedListItemColors(),
-                    supportingContent = { Text(stringResource(R.string.instant_push_description)) },
-                    trailingContent = { Switch(checked = isInstantPushEnabled, onCheckedChange = null) },
-                    content = { Text(stringResource(R.string.instant_push_title)) }
-                )
             }
 
             SettingsSection(icon = Icons.Rounded.History, title = stringResource(R.string.history_title)) {
-                var textFieldValue by remember(maxMessages) {
-                    mutableStateOf(maxMessages?.toString() ?: "")
-                }
-                OutlinedTextField(
-                    value = textFieldValue,
-                    onValueChange = { newValue ->
-                        if (newValue.isEmpty()) {
-                            textFieldValue = ""
-                            localMaxMessages = null
-                        } else if (newValue.all { it.isDigit() }) {
-                            textFieldValue = newValue
-                            localMaxMessages = newValue.toIntOrNull()
-                        }
-                    },
-                    label = { Text(stringResource(R.string.max_messages_label)) },
-                    placeholder = { Text(stringResource(R.string.unlimited)) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    supportingText = {
-                        Text(
-                            if (textFieldValue.isEmpty()) stringResource(R.string.unlimited)
-                            else stringResource(R.string.messages_count, textFieldValue.toIntOrNull() ?: 0)
-                        )
-                    }
-                )
+                HistoryLimitChooser(limit = maxMessages, onLimitChanged = onMaxMessagesChanged)
             }
 
             SettingsSection(icon = Icons.Rounded.Person, title = stringResource(R.string.identity_title)) {
@@ -315,6 +252,68 @@ private fun ThemeChooser(
     }
 }
 
+private val HISTORY_LIMITS = listOf(null, 5000, 1000, 500)
+
+/**
+ * How many messages each conversation keeps. A list rather than a free field: a limit deletes
+ * messages from the files, so a slip of the finger must not set one.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun HistoryLimitChooser(limit: Int?, onLimitChanged: (Int?) -> Unit) {
+    var toConfirm by rememberSaveable { mutableStateOf<Int?>(null) }
+    // Another number may have been typed in a former version
+    val options = if (limit in HISTORY_LIMITS) HISTORY_LIMITS else HISTORY_LIMITS + limit
+
+    options.forEachIndexed { index, option ->
+        ListItem(
+            selected = option == limit,
+            onClick = {
+                when {
+                    option == limit -> Unit
+                    // Keeping as much as before, or more, deletes nothing
+                    option == null || (limit != null && option > limit) -> onLimitChanged(option)
+                    else -> toConfirm = option
+                }
+            },
+            shapes = groupedListItemShapes(index, options.size),
+            colors = groupedListItemColors(),
+            leadingContent = { RadioButton(selected = option == limit, onClick = null) },
+            content = {
+                Text(
+                    if (option == null) stringResource(R.string.history_keep_all)
+                    else pluralStringResource(R.plurals.history_keep_last, option, option)
+                )
+            }
+        )
+    }
+
+    toConfirm?.let { count ->
+        AlertDialog(
+            onDismissRequest = { toConfirm = null },
+            title = { Text(stringResource(R.string.history_confirm_title)) },
+            text = { Text(pluralStringResource(R.plurals.history_confirm_text, count, count)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onLimitChanged(count)
+                        toConfirm = null
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text(stringResource(R.string.history_confirm_button))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { toConfirm = null }, shapes = ButtonDefaults.shapes()) {
+                    Text(stringResource(R.string.cancel_button))
+                }
+            }
+        )
+    }
+}
+
 @Composable
 private fun SettingsSection(
     icon: ImageVector,
@@ -343,47 +342,5 @@ private fun SettingsSection(
             )
         }
         content()
-    }
-}
-
-@Composable
-private fun SliderRow(
-    index: Int,
-    count: Int,
-    label: String,
-    value: String,
-    sliderValue: Float,
-    onValueChange: (Float) -> Unit,
-    valueRange: ClosedFloatingPointRange<Float>,
-    steps: Int,
-    onValueChangeFinished: () -> Unit
-) {
-    GroupedSurface(index, count) {
-        Column(
-            modifier = Modifier.padding(
-                horizontal = MaterialTheme.spacing.large,
-                vertical = MaterialTheme.spacing.medium
-            )
-        ) {
-            Row(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.labelLargeEmphasized,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            Slider(
-                value = sliderValue,
-                onValueChange = onValueChange,
-                valueRange = valueRange,
-                steps = steps,
-                onValueChangeFinished = onValueChangeFinished
-            )
-        }
     }
 }

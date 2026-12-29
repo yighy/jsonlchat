@@ -21,7 +21,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -60,7 +59,7 @@ class MainApplication : Application() {
                 polling = scope.launch {
                     while (isActive) {
                         messageWatcher.scan()
-                        delay(settingsRepository.pollForegroundSec.first() * 1000L)
+                        delay(POLL_MS)
                     }
                 }
             }
@@ -101,5 +100,9 @@ class MainApplication : Application() {
 
     private companion object {
         const val RECEIVER_BUDGET_MS = 9_000L
+
+        // For writers that send no broadcast, such as a synced folder. Cheap: only the files
+        // that have changed are read.
+        const val POLL_MS = 3_000L
     }
 }

@@ -29,14 +29,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val isMonitoringEnabled: StateFlow<Boolean> = settingsRepository.isMonitoringEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
-    val isInstantPushEnabled: StateFlow<Boolean> = settingsRepository.isInstantPushEnabled
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
-
     val maxMessages: StateFlow<Int?> = settingsRepository.maxMessages
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-
-    val pollForegroundSec: StateFlow<Int> = settingsRepository.pollForegroundSec
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsRepository.DEFAULT_POLL_FOREGROUND_SEC)
 
     val fileChanges = settingsRepository.fileChanges
 
@@ -66,21 +60,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setInstantPushEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            settingsRepository.setInstantPushEnabled(enabled)
-        }
-    }
-
     fun setMaxMessages(count: Int?) {
         viewModelScope.launch {
             settingsRepository.setMaxMessages(count)
-        }
-    }
-
-    fun setPollForegroundSec(seconds: Int) {
-        viewModelScope.launch {
-            settingsRepository.setPollForegroundSec(seconds)
         }
     }
 }

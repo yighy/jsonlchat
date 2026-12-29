@@ -32,14 +32,20 @@
     <string name="monitoring_description">Signaler les nouveaux messages quand l\'app est fermée.</string>
     <string name="monitoring_paused">Notifications désactivées</string>
     <string name="sync_title">Nouveaux messages</string>
-    <string name="poll_foreground_label">Chercher les messages toutes les (app ouverte)</string>
-    <string name="seconds_value">%1$d s</string>
-    <string name="instant_push_title">Réception immédiate</string>
-    <string name="instant_push_description">Regarder dès qu\'un script envoie le signal com.yighy.jsonlchat.POKE. Sinon, environ toutes les 15 minutes quand l\'app est fermée.</string>
     <string name="history_title">Historique</string>
-    <string name="max_messages_label">Nombre maximal de messages gardés</string>
-    <string name="unlimited">Illimité</string>
-    <string name="messages_count">%1$d messages</string>
+    <string name="history_keep_all">Tout garder</string>
+    <plurals name="history_keep_last">
+        <item quantity="one">Le dernier message (%1$,d)</item>
+        <item quantity="many">Les %1$,d derniers messages</item>
+        <item quantity="other">Les %1$,d derniers messages</item>
+    </plurals>
+    <string name="history_confirm_title">Supprimer les anciens messages ?</string>
+    <plurals name="history_confirm_text">
+        <item quantity="one">Seul le dernier message (%1$,d) de chaque conversation sera gardé. Les plus anciens seront supprimés des fichiers, définitivement, à l\'arrivée de nouveaux messages.</item>
+        <item quantity="many">Seuls les %1$,d derniers messages de chaque conversation seront gardés. Les plus anciens seront supprimés des fichiers, définitivement, à l\'arrivée de nouveaux messages.</item>
+        <item quantity="other">Seuls les %1$,d derniers messages de chaque conversation seront gardés. Les plus anciens seront supprimés des fichiers, définitivement, à l\'arrivée de nouveaux messages.</item>
+    </plurals>
+    <string name="history_confirm_button">Les supprimer</string>
     <string name="no_messages_yet">Aucun message</string>
     <string name="channel_corrupt">Cette conversation est illisible pour l\'instant. Le fichier est peut-être en cours d\'écriture, ou abîmé.</string>
     <string name="select_conversation_placeholder">Choisissez une conversation</string>
@@ -76,8 +82,14 @@
     <string name="script_reply_hint">Lancée quelques secondes après votre dernier message.</string>
     <string name="script_check_label">Commande pour écrire en premier (facultatif)</string>
     <string name="script_check_hint">Lancée environ toutes les 30 minutes. Le script décide s\'il écrit.</string>
+    <string name="last_run_title">Dernier passage</string>
+    <string name="last_run_none">Pas encore lancée.</string>
+    <string name="last_run_ok">%1$s, sans erreur</string>
+    <string name="last_run_failed_title">Dernier passage en échec</string>
+    <string name="past_failure_title">Dernier échec</string>
+    <string name="just_now">À l\'instant</string>
     <string name="battery_title">Batterie</string>
-    <string name="battery_needed">Android freine les applis que vous ouvrez peu : le script pourrait rester muet pendant des heures, jusqu\'à ce que vous ouvriez l\'appli. Autorisez l\'utilisation en arrière-plan pour qu\'il puisse parler en premier à tout moment.</string>
+    <string name="battery_needed">Android freine les apps que vous ouvrez peu : le script pourrait rester muet pendant des heures, jusqu\'à ce que vous ouvriez l\'app. Autorisez l\'utilisation en arrière-plan pour qu\'il puisse parler en premier à tout moment.</string>
     <string name="battery_allow">Autoriser</string>
     <string name="termux_title">Termux</string>
     <string name="termux_permission_needed">L\'app a besoin de votre permission pour lancer des commandes dans Termux.</string>

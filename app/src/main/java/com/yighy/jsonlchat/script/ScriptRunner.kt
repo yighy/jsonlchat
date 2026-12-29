@@ -149,7 +149,8 @@ class ScriptRunner(
         // A script that does not broadcast POKE is noticed all the same
         watcher.scan()
         if (run.kind == ScriptKind.CHECK) {
-            // Being offline for one check is not worth a word, a setup problem is
+            settings.recordCheck(run.channelUri, now(), failure)
+            // Being offline for one check is not worth a word in the chat, a setup problem is
             if (failure != null && failure.reason != Reason.SCRIPT_FAILED) {
                 settings.setScriptFailure(run.channelUri, failure)
             }
@@ -203,7 +204,10 @@ class ScriptRunner(
                 launchReply(uri, entry.name)
             } else if (script.checkCommand.isNotBlank()) {
                 val failure = launcher.launch(script.checkCommand, ScriptRun(ScriptKind.CHECK, uri, entry.name))
-                if (failure != null) settings.setScriptFailure(uri, failure)
+                if (failure != null) {
+                    settings.setScriptFailure(uri, failure)
+                    settings.recordCheck(uri, now(), failure)
+                }
             }
         }
     }

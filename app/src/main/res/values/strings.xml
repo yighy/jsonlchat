@@ -33,14 +33,18 @@
     <string name="monitoring_description">Tell about new messages while the app is closed.</string>
     <string name="monitoring_paused">Notifications are off</string>
     <string name="sync_title">New messages</string>
-    <string name="poll_foreground_label">Look for messages every (app open)</string>
-    <string name="seconds_value">%1$d s</string>
-    <string name="instant_push_title">Instant push</string>
-    <string name="instant_push_description">Look right away when a script sends the com.yighy.jsonlchat.POKE broadcast. Without it, about every 15 minutes while the app is closed.</string>
     <string name="history_title">Message history</string>
-    <string name="max_messages_label">Max messages to keep</string>
-    <string name="unlimited">Unlimited</string>
-    <string name="messages_count">%1$d messages</string>
+    <string name="history_keep_all">Keep everything</string>
+    <plurals name="history_keep_last">
+        <item quantity="one">The last %1$,d message</item>
+        <item quantity="other">The last %1$,d messages</item>
+    </plurals>
+    <string name="history_confirm_title">Delete older messages?</string>
+    <plurals name="history_confirm_text">
+        <item quantity="one">Only the last %1$,d message of each conversation will be kept. Older ones are deleted from the files for good as new messages come in.</item>
+        <item quantity="other">Only the last %1$,d messages of each conversation will be kept. Older ones are deleted from the files for good as new messages come in.</item>
+    </plurals>
+    <string name="history_confirm_button">Delete them</string>
     <string name="no_messages_yet">No messages yet</string>
     <string name="channel_corrupt">This conversation file can\'t be read right now. It may be mid-write or corrupted.</string>
     <string name="select_conversation_placeholder">Select a conversation</string>
@@ -77,6 +81,12 @@
     <string name="script_reply_hint">Run a few seconds after your last message.</string>
     <string name="script_check_label">Command to speak first (optional)</string>
     <string name="script_check_hint">Run about every 30 minutes. The script decides whether to write.</string>
+    <string name="last_run_title">Last run</string>
+    <string name="last_run_none">Not run yet.</string>
+    <string name="last_run_ok">%1$s, no error</string>
+    <string name="last_run_failed_title">Last run failed</string>
+    <string name="past_failure_title">Last failure</string>
+    <string name="just_now">Just now</string>
     <string name="battery_title">Battery</string>
     <string name="battery_needed">Android holds back apps you seldom open: the script could stay silent for hours, until you open the app. Allow background use so that it can speak first at any time.</string>
     <string name="battery_allow">Allow</string>

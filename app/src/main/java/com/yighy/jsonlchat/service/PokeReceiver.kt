@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.yighy.jsonlchat.MainApplication
-import kotlinx.coroutines.flow.first
 
 /**
  * Wakes the app when a script has written a message.
@@ -17,9 +16,7 @@ class PokeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION_POKE) return
         val app = context.applicationContext as MainApplication
-        app.launchFrom(this) {
-            if (app.settingsRepository.isInstantPushEnabled.first()) app.messageWatcher.scan()
-        }
+        app.launchFrom(this) { app.messageWatcher.scan() }
     }
 
     companion object {

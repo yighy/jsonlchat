@@ -1,5 +1,6 @@
 package com.yighy.jsonlchat.script
 
+import com.yighy.jsonlchat.model.CheckHistory
 import com.yighy.jsonlchat.model.Message
 import com.yighy.jsonlchat.model.ScriptFailure
 import com.yighy.jsonlchat.model.ScriptFailure.Reason
@@ -73,3 +74,19 @@ internal fun launchTime(firstAt: Long, now: Long): Long =
 
 internal const val QUIET_MS = 4_000L
 internal const val MAX_WAIT_MS = 30_000L
+
+/** The history of a check command once a run has ended at [at], with [failure] if it went wrong. */
+internal fun afterCheck(before: CheckHistory?, at: Long, failure: ScriptFailure?) = CheckHistory(
+    lastAt = at,
+    lastFailure = failure,
+    failedAt = if (failure != null) at else before?.failedAt,
+    failure = failure ?: before?.failure
+)
+
+/** The failure still worth telling although the last run went well, if there is one. */
+internal fun pastFailure(history: CheckHistory, now: Long): ScriptFailure? =
+    history.failure.takeIf {
+        history.lastFailure == null && now - (history.failedAt ?: 0) < PAST_FAILURE_SHOWN_MS
+    }
+
+private const val PAST_FAILURE_SHOWN_MS = 24 * 60 * 60_000L
