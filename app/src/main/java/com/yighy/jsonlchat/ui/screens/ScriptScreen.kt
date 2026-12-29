@@ -1,15 +1,20 @@
 package com.yighy.jsonlchat.ui.screens
 
+import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -30,6 +35,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.yighy.jsonlchat.MainApplication
 import com.yighy.jsonlchat.R
@@ -70,9 +76,15 @@ fun ScriptScreen(channelName: String, channelUri: String, onBack: () -> Unit) {
         if (check == null) check = config.checkCommand
     }
 
-    // Read again on return, as both may have been changed in the system settings
+    // Read again on return, as all of them may have been changed in the system settings
     var installed by remember { mutableStateOf(true) }
     var permitted by remember { mutableStateOf(true) }
+    var unrestricted by remember { mutableStateOf(true) }
+    LifecycleResumeEffect(Unit) {
+        // On resume: Android asks in a dialog, which only pauses the app
+        unrestricted = context.isBatteryUnrestricted()
+        onPauseOrDispose { }
+    }
     LifecycleStartEffect(Unit) {
         installed = runner.launcher.isInstalled()
         permitted = runner.launcher.hasPermission()
@@ -179,6 +191,32 @@ fun ScriptScreen(channelName: String, channelUri: String, onBack: () -> Unit) {
             }
             Spacer(modifier = Modifier.height(MaterialTheme.spacing.extraLarge))
 
+            AnimatedVisibility(visible = !unrestricted && !check.isNullOrBlank()) {
+                Column {
+                    GroupTitle(stringResource(R.string.battery_title))
+                    GroupedSurface(0, 1) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(MaterialTheme.spacing.large),
+                            verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium)
+                        ) {
+                            Text(
+                                stringResource(R.string.battery_needed),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Button(
+                                onClick = { context.askBatteryUnrestricted() },
+                                shapes = ButtonDefaults.shapes()
+                            ) {
+                                Text(stringResource(R.string.battery_allow))
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(MaterialTheme.spacing.extraLarge))
+                }
+            }
+
             GroupTitle(stringResource(R.string.termux_title))
             val step = when {
                 !installed -> TermuxStep.INSTALL
@@ -232,6 +270,27 @@ fun ScriptScreen(channelName: String, channelUri: String, onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+private fun Context.isBatteryUnrestricted() =
+    getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+
+/**
+ * Android allows an app that is seldom opened only a few background runs a day while the phone
+ * is not charging, so the scripts would stay silent for hours.
+ */
+@SuppressLint("BatteryLife")
+private fun Context.askBatteryUnrestricted() {
+    try {
+        startActivity(
+            Intent(
+                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.fromParts("package", packageName, null)
+            )
+        )
+    } catch (_: ActivityNotFoundException) {
+        startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
     }
 }
 

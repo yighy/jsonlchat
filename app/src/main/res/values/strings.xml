@@ -77,6 +77,9 @@
     <string name="script_reply_hint">Run a few seconds after your last message.</string>
     <string name="script_check_label">Command to speak first (optional)</string>
     <string name="script_check_hint">Run about every 30 minutes. The script decides whether to write.</string>
+    <string name="battery_title">Battery</string>
+    <string name="battery_needed">Android holds back apps you seldom open: the script could stay silent for hours, until you open the app. Allow background use so that it can speak first at any time.</string>
+    <string name="battery_allow">Allow</string>
     <string name="termux_title">Termux</string>
     <string name="termux_permission_needed">This app needs your permission to run commands in Termux.</string>
     <string name="termux_allow">Allow</string>

@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Defined by Termux: lets this app launch the scripts the user has set. -->
     <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
+    <!-- Without the exemption, an app that is seldom opened gets a few background runs a day. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <queries>
         <package android:name="com.termux" />

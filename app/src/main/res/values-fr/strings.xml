@@ -76,6 +76,9 @@
     <string name="script_reply_hint">Lancée quelques secondes après votre dernier message.</string>
     <string name="script_check_label">Commande pour écrire en premier (facultatif)</string>
     <string name="script_check_hint">Lancée environ toutes les 30 minutes. Le script décide s\'il écrit.</string>
+    <string name="battery_title">Batterie</string>
+    <string name="battery_needed">Android freine les applis que vous ouvrez peu : le script pourrait rester muet pendant des heures, jusqu\'à ce que vous ouvriez l\'appli. Autorisez l\'utilisation en arrière-plan pour qu\'il puisse parler en premier à tout moment.</string>
+    <string name="battery_allow">Autoriser</string>
     <string name="termux_title">Termux</string>
     <string name="termux_permission_needed">L\'app a besoin de votre permission pour lancer des commandes dans Termux.</string>
     <string name="termux_allow">Autoriser</string>

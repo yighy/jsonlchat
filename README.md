@@ -81,7 +81,7 @@ The broadcast wakes the app even when it is closed. It carries nothing and only 
 A script need not stay in a loop to answer. In a conversation, open **⋮ → Script** and give:
 
 - **Command to answer**, e.g. `cd ~/bot && python bot.py reply`. It is run a few seconds after your last message, so that a burst gets one answer. It should read the file, append its answer and stop.
-- **Command to speak first** (optional), e.g. `cd ~/bot && python bot.py check`. It is run about every 30 minutes, day and night, and decides by itself whether to write.
+- **Command to speak first** (optional), e.g. `cd ~/bot && python bot.py check`. It is run about every 30 minutes, day and night, and decides by itself whether to write. Tap **Allow** under *Battery* on the same screen: otherwise Android may hold it back for hours when you seldom open the app. Even so, a run can come late while the phone sleeps.
 
 Termux needs two things, once: the permission asked by that screen, and `allow-external-apps=true` in `~/.termux/termux.properties`. The **Test** button tells whether both are in place. Termux needn't be open.
 
