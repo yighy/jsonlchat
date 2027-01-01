@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.yighy.jsonlchat.MainApplication
 import com.yighy.jsonlchat.R
 import com.yighy.jsonlchat.model.Channel
+import com.yighy.jsonlchat.script.TypingMonitor
 import com.yighy.jsonlchat.ui.components.ChannelAvatar
 import com.yighy.jsonlchat.ui.components.GroupGap
 import com.yighy.jsonlchat.ui.components.MorphingHero
@@ -83,6 +84,7 @@ fun ChannelListScreen(
     var showCreateDialog by remember { mutableStateOf(false) }
 
     val answering by app.scriptRunner.answering.collectAsState()
+    val typing by app.typingMonitor.typing.collectAsState()
     val failures by app.settingsRepository.scriptFailures.collectAsState(initial = emptyMap())
 
     val folderPicker = rememberLauncherForActivityResult(
@@ -195,12 +197,14 @@ fun ChannelListScreen(
                     verticalArrangement = Arrangement.spacedBy(GroupGap)
                 ) {
                     itemsIndexed(list, key = { _, channel -> channel.uri }) { index, channel ->
+                        val writer = typing[TypingMonitor.keyOf(channel.name)]
                         ChannelRow(
                             index = index,
                             count = list.size,
                             channel = channel,
                             me = defaultUser,
-                            isAnswering = channel.uri in answering,
+                            isAnswering = channel.uri in answering || writer != null,
+                            writer = writer?.takeIf { !it.equals(channel.name, ignoreCase = true) },
                             hasFailed = channel.uri in failures,
                             selected = channel.uri == selectedChannelUri,
                             onClick = { onChannelClick(channel) },
@@ -233,7 +237,7 @@ fun ChannelListScreen(
 
 /** What the second line of a row says. */
 private sealed interface RowStatus {
-    data object Answering : RowStatus
+    data class Answering(val name: String?) : RowStatus
     data object Failed : RowStatus
     data class Preview(val text: String) : RowStatus
 }
@@ -246,6 +250,7 @@ private fun ChannelRow(
     channel: Channel,
     me: String,
     isAnswering: Boolean,
+    writer: String?,
     hasFailed: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
@@ -255,7 +260,7 @@ private fun ChannelRow(
     val typography = MaterialTheme.typography
     val isUnread = channel.unread.isNotEmpty()
     val status = when {
-        isAnswering -> RowStatus.Answering
+        isAnswering -> RowStatus.Answering(writer)
         hasFailed -> RowStatus.Failed
         else -> RowStatus.Preview(previewOf(channel, me))
     }
@@ -282,14 +287,16 @@ private fun ChannelRow(
             ) {
                 Text(
                     text = when (it) {
-                        RowStatus.Answering -> stringResource(R.string.answering)
+                        is RowStatus.Answering ->
+                            if (it.name == null) stringResource(R.string.answering)
+                            else stringResource(R.string.answering_named, it.name)
                         RowStatus.Failed -> stringResource(R.string.failure_label)
                         is RowStatus.Preview -> it.text
                     },
                     style = typography.bodyMedium,
                     fontWeight = if (isUnread) FontWeight.SemiBold else null,
                     color = when {
-                        it == RowStatus.Answering -> colors.primary
+                        it is RowStatus.Answering -> colors.primary
                         it == RowStatus.Failed -> colors.error
                         isUnread -> colors.onSurface
                         else -> colors.onSurfaceVariant

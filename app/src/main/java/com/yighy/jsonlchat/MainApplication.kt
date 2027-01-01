@@ -13,7 +13,9 @@ import com.yighy.jsonlchat.monitor.MonitorStore
 import com.yighy.jsonlchat.script.PeriodicWorker
 import com.yighy.jsonlchat.script.ScriptRunner
 import com.yighy.jsonlchat.script.TermuxLauncher
+import com.yighy.jsonlchat.script.TypingMonitor
 import com.yighy.jsonlchat.service.NotificationHelper
+import com.yighy.jsonlchat.service.TypingReceiver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -45,6 +47,8 @@ class MainApplication : Application() {
         )
     }
 
+    val typingMonitor by lazy { TypingMonitor(scope) }
+
     private fun isVisible() =
         ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
@@ -54,8 +58,10 @@ class MainApplication : Application() {
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             private var polling: Job? = null
+            private val typingReceiver = TypingReceiver(typingMonitor)
 
             override fun onStart(owner: LifecycleOwner) {
+                typingReceiver.register(this@MainApplication)
                 polling = scope.launch {
                     while (isActive) {
                         messageWatcher.scan()
@@ -66,6 +72,8 @@ class MainApplication : Application() {
 
             override fun onStop(owner: LifecycleOwner) {
                 polling?.cancel()
+                unregisterReceiver(typingReceiver)
+                typingMonitor.clear()
                 scriptRunner.flush()
             }
         })

@@ -76,6 +76,14 @@ am broadcast -a com.yighy.jsonlchat.POKE -p com.yighy.jsonlchat
 
 The broadcast wakes the app even when it is closed. It carries nothing and only makes the app read the folder again, so other apps can do no harm with it.
 
+A script that writes on its own, without having been launched by the app, can also have "… is writing" shown in the meantime:
+
+```bash
+am broadcast -a com.yighy.jsonlchat.TYPING -p com.yighy.jsonlchat --es conversation Group --es user Alice
+```
+
+`conversation` is the file name without `.jsonl`. It is only heard while the app is on screen, and goes away with the next `POKE`, when sent without `user`, or after 45 seconds.
+
 ### Letting the app run your script
 
 A script need not stay in a loop to answer. In a conversation, open **⋮ → Script** and give:

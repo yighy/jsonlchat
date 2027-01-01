@@ -37,8 +37,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,6 +51,7 @@ import com.yighy.jsonlchat.R
 import com.yighy.jsonlchat.model.Message
 import com.yighy.jsonlchat.model.ScriptFailure
 import com.yighy.jsonlchat.model.newMessage
+import com.yighy.jsonlchat.script.TypingMonitor
 import com.yighy.jsonlchat.service.NotificationHelper
 import com.yighy.jsonlchat.ui.components.ChannelAvatar
 import com.yighy.jsonlchat.ui.components.MorphingHero
@@ -90,6 +91,7 @@ fun ChatScreen(
     var isStarted by remember { mutableStateOf(false) }
 
     val answering by runner.answering.collectAsState()
+    val typing by app.typingMonitor.typing.collectAsState()
     val failure by remember(channelUri) { settings.scriptFailures.map { it[channelUri] } }
         .collectAsState(initial = null)
 
@@ -132,7 +134,11 @@ fun ChatScreen(
     val shown = messages.orEmpty()
     // reverseLayout puts item 0 at the bottom, so the list is given newest first
     val items = remember(shown) { chatItemsOf(shown).asReversed() }
-    val isAnswering = channelUri in answering
+    val announced = typing[TypingMonitor.keyOf(channelName)]
+    // Dropped as soon as a message has come since: it was the one announced
+    val lastIdThen = remember(announced, messages == null) { shown.lastOrNull()?.id }
+    val writer = announced?.takeIf { shown.lastOrNull()?.id == lastIdThen }
+    val isAnswering = channelUri in answering || writer != null
 
     // Asked for before the list is measured again: it then stays at the bottom, and the older
     // bubbles glide up to make room, instead of the list jumping and scrolling back.
@@ -166,6 +172,7 @@ fun ChatScreen(
             ChatTopBar(
                 channelName = channelName,
                 isAnswering = isAnswering,
+                writer = writer,
                 senderNotice = senderOverride?.takeIf { it != defaultUser },
                 onBack = onBack,
                 onScriptClick = onScriptClick,
@@ -210,7 +217,8 @@ fun ChatScreen(
                     if (isAnswering) {
                         item(key = "answering") {
                             TypingBubble(
-                                name = shown.lastOrNull { it.user != defaultUser }?.user ?: channelName,
+                                name = writer ?: channelName,
+                                showName = writer != null && !writer.equals(channelName, ignoreCase = true),
                                 modifier = Modifier.animateItem(placementSpec = glide)
                             )
                         }
@@ -275,6 +283,7 @@ fun ChatScreen(
 private fun ChatTopBar(
     channelName: String,
     isAnswering: Boolean,
+    writer: String?,
     senderNotice: String?,
     onBack: () -> Unit,
     onScriptClick: () -> Unit,
@@ -296,6 +305,8 @@ private fun ChatTopBar(
                         overflow = TextOverflow.Ellipsis
                     )
                     val subtitle = when {
+                        writer != null && !writer.equals(channelName, ignoreCase = true) ->
+                            stringResource(R.string.answering_named, writer)
                         isAnswering -> stringResource(R.string.answering)
                         // Only worth saying when it is not the usual name
                         senderNotice != null -> stringResource(R.string.acting_as, senderNotice)
@@ -489,20 +500,33 @@ private fun DayPill(date: LocalDate, modifier: Modifier = Modifier) {
 /** Where the answer will appear, while it is being written. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun TypingBubble(name: String, modifier: Modifier = Modifier) {
+private fun TypingBubble(name: String, showName: Boolean, modifier: Modifier = Modifier) {
     val description = stringResource(R.string.answering_named, name)
-    Surface(
-        shape = RoundedCornerShape(RoundCorner),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    Column(
         modifier = modifier
             .padding(top = MaterialTheme.spacing.medium)
-            .semantics { contentDescription = description }
+            .clearAndSetSemantics { contentDescription = description }
     ) {
-        LoadingIndicator(
-            modifier = Modifier
-                .padding(horizontal = MaterialTheme.spacing.large, vertical = MaterialTheme.spacing.extraSmall)
-                .size(36.dp)
-        )
+        if (showName) {
+            Text(
+                name,
+                style = MaterialTheme.typography.labelMediumEmphasized,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = MaterialTheme.spacing.medium, bottom = 2.dp)
+            )
+        }
+        Surface(
+            shape = RoundedCornerShape(RoundCorner),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh
+        ) {
+            LoadingIndicator(
+                modifier = Modifier
+                    .padding(horizontal = MaterialTheme.spacing.large, vertical = MaterialTheme.spacing.extraSmall)
+                    .size(36.dp)
+            )
+        }
     }
 }
 

@@ -16,7 +16,10 @@ class PokeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION_POKE) return
         val app = context.applicationContext as MainApplication
-        app.launchFrom(this) { app.messageWatcher.scan() }
+        app.launchFrom(this) {
+            app.messageWatcher.scan()
+            app.typingMonitor.clear()
+        }
     }
 
     companion object {
