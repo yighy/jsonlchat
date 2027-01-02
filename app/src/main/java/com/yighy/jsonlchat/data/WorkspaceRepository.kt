@@ -7,6 +7,7 @@ import android.provider.DocumentsContract
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import com.yighy.jsonlchat.model.Message
+import com.yighy.jsonlchat.model.Reaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -139,19 +140,7 @@ class WorkspaceRepository(private val context: Context) {
     suspend fun appendMessage(documentUri: Uri, message: Message, maxToKeep: Int? = null): Boolean =
         withContext(Dispatchers.IO) {
             mutexFor(documentUri).withLock {
-                try {
-                    val stream = context.contentResolver.openOutputStream(documentUri, "wa")
-                        ?: return@withLock false
-                    stream.bufferedWriter().use {
-                        // The leading newline guards against a hand-edited file
-                        // missing its trailing newline (a glued line would corrupt
-                        // both messages); blank lines are ignored when parsing.
-                        it.write("\n" + JsonHelper.serializeMessage(message) + "\n")
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Failed to append to $documentUri", e)
-                    return@withLock false
-                }
+                if (!appendLocked(documentUri, JsonHelper.serializeMessage(message))) return@withLock false
 
                 if (maxToKeep != null) {
                     val current = readAndParse(documentUri)
@@ -160,6 +149,14 @@ class WorkspaceRepository(private val context: Context) {
                     }
                 }
                 true
+            }
+        }
+
+    /** A reaction is one more line too: nothing already written is touched. */
+    suspend fun appendReaction(documentUri: Uri, reaction: Reaction): Boolean =
+        withContext(Dispatchers.IO) {
+            mutexFor(documentUri).withLock {
+                appendLocked(documentUri, JsonHelper.serializeReaction(reaction))
             }
         }
 
@@ -178,6 +175,20 @@ class WorkspaceRepository(private val context: Context) {
             Log.e(TAG, "Failed to create channel '$name'", e)
             null
         }
+    }
+
+    private fun appendLocked(documentUri: Uri, line: String): Boolean = try {
+        val stream = context.contentResolver.openOutputStream(documentUri, "wa")
+        stream?.bufferedWriter()?.use {
+            // The leading newline guards against a hand-edited file
+            // missing its trailing newline (a glued line would corrupt
+            // both messages); blank lines are ignored when parsing.
+            it.write("\n" + line + "\n")
+        }
+        stream != null
+    } catch (e: Exception) {
+        Log.e(TAG, "Failed to append to $documentUri", e)
+        false
     }
 
     private fun readAndParse(documentUri: Uri): List<Message>? {

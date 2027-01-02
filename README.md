@@ -22,7 +22,7 @@ No account, no server, no network permission. Just files.
 
 ## How it works
 
-Each conversation is a `.jsonl` file ([JSON Lines](https://jsonlines.org/)) in your workspace folder — one message object per line:
+Each conversation is a `.jsonl` file ([JSON Lines](https://jsonlines.org/)) in your workspace folder — one object per line:
 
 ```
 {"id":"5f1c9a2e-3b7d-4c8f-9e0a-1d2b3c4d5e6f","user":"Alice","message":"Hello!","timestamp":"2026-07-11T14:32:05"}
@@ -35,12 +35,22 @@ Each conversation is a `.jsonl` file ([JSON Lines](https://jsonlines.org/)) in y
 | `user` | Sender display name |
 | `message` | Message body |
 | `timestamp` | Local date-time, ISO format `yyyy-MM-dd'T'HH:mm:ss` |
+| `replyTo` | Optional: the id of the message it replies to, which the app quotes |
+
+A reaction is a line of its own, without `message`, so that a program that knows nothing of them skips it:
+
+```
+{"id":"c3…","user":"Guest","reaction":"👍","to":"5f1c9a2e-3b7d-4c8f-9e0a-1d2b3c4d5e6f","timestamp":"2026-07-11T14:33:40"}
+```
+
+`to` is the id of the message. Everyone has one reaction per message, the last one; an empty `reaction` takes it back.
 
 The app watches the folder and notifies you when a message from someone else appears. To reply from another program, **append one line** — that's the whole protocol.
 
 ## Features
 
 - **Scoped folder access (SAF)** — you pick the workspace folder once through the system picker
+- **Reactions and replies** — long-press a message to put an emoji on it, swipe it to reply to that one
 - **Notifications with inline reply** — answer directly from the notification shade, full conversation history in the notification
 - **Scripts launched by the app** — tie a conversation to a command, and the app runs it in [Termux](https://termux.dev/) when you write, or now and then to let it speak first ([how](#letting-the-app-run-your-script))
 - **Nothing running in the background** — no permanent service or notification: the app is woken by a broadcast from your script, and otherwise looks at the folder about every 15 minutes
@@ -88,7 +98,7 @@ am broadcast -a com.yighy.jsonlchat.TYPING -p com.yighy.jsonlchat --es conversat
 
 A script need not stay in a loop to answer. In a conversation, open **⋮ → Script** and give:
 
-- **Command to answer**, e.g. `cd ~/bot && python bot.py reply`. It is run a few seconds after your last message, so that a burst gets one answer. It should read the file, append its answer and stop.
+- **Command to answer**, e.g. `cd ~/bot && python bot.py reply`. It is run a few seconds after your last message, so that a burst gets one answer. It should read the file, append its answer and stop. A reaction to your last message counts as an answer. It is also run when you react to the last message, in case that answers a question: if there is nothing to say, it should just stop.
 - **Command to speak first** (optional), e.g. `cd ~/bot && python bot.py check`. It is run about every 30 minutes, day and night, and decides by itself whether to write. Tap **Allow** under *Battery* on the same screen: otherwise Android may hold it back for hours when you seldom open the app. Even so, a run can come late while the phone sleeps. The screen shows when it was last run, and what went wrong if it failed.
 
 Termux needs two things, once: the permission asked by that screen, and `allow-external-apps=true` in `~/.termux/termux.properties`. The **Test** button tells whether both are in place. Termux needn't be open.

@@ -1,6 +1,7 @@
 package com.yighy.jsonlchat.script
 
 import com.yighy.jsonlchat.model.Message
+import com.yighy.jsonlchat.model.Reaction
 import com.yighy.jsonlchat.model.ScriptFailure
 import com.yighy.jsonlchat.model.ScriptFailure.Reason
 import org.junit.Assert.assertEquals
@@ -47,6 +48,14 @@ class ScriptLogicTest {
         assertTrue(isWaiting(listOf(by("Bot"), by("Me")), "Me"))
         assertFalse(isWaiting(listOf(by("Me"), by("Bot")), "Me"))
         assertFalse(isWaiting(emptyList(), "Me"))
+    }
+
+    @Test
+    fun aReactionIsAnAnswer() {
+        fun mine(vararg users: String) = by("Me").copy(reactions = users.map { Reaction("r", it, "👍", "id", "") })
+        assertFalse(isWaiting(listOf(mine("Bot")), "Me"))
+        assertTrue(isWaiting(listOf(mine("Me")), "Me"))
+        assertTrue(isWaiting(listOf(mine("Bot"), by("Me")), "Me"))
     }
 
     @Test

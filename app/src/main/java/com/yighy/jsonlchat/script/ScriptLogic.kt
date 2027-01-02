@@ -36,8 +36,14 @@ internal fun failureOf(outcome: ScriptOutcome): ScriptFailure? = when {
 
 private fun lastLine(text: String) = text.lineSequence().map { it.trim() }.lastOrNull { it.isNotEmpty() }
 
-/** Whether the conversation ends on the user's own words, i.e. an answer is expected. */
-internal fun isWaiting(messages: List<Message>, me: String): Boolean = messages.lastOrNull()?.user == me
+/**
+ * Whether the conversation ends on the user's own words, i.e. an answer is expected. A reaction
+ * to them is one: « see you tomorrow » needs no more than a thumbs up.
+ */
+internal fun isWaiting(messages: List<Message>, me: String): Boolean {
+    val last = messages.lastOrNull() ?: return false
+    return last.user == me && last.reactions.all { it.user == me }
+}
 
 internal sealed interface NextStep {
     data object Done : NextStep

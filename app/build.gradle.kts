@@ -22,8 +22,8 @@ android {
         applicationId = "com.yighy.jsonlchat"
         minSdk = 31
         targetSdk = 37
-        versionCode = 5
-        versionName = "0.6.3"
+        versionCode = 6
+        versionName = "0.7.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -58,6 +58,10 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    testOptions {
+        // android.util.Log does nothing in unit tests, instead of throwing
+        unitTests.isReturnDefaultValues = true
     }
 }
 

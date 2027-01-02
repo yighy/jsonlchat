@@ -98,4 +98,8 @@
     <string name="copy_command">Copier</string>
     <string name="termux_test">Tester</string>
     <string name="termux_test_ok">Tout marche : Termux accepte les commandes de l\'app.</string>
+    <string name="reply">Répondre</string>
+    <string name="replying">Réponse à</string>
+    <string name="reply_cancel">Annuler la réponse</string>
+    <string name="react_or_reply">Réagir ou répondre</string>
 </resources>

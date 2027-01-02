@@ -3,14 +3,20 @@ package com.yighy.jsonlchat.ui.screens
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -31,14 +37,23 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,6 +66,7 @@ import com.yighy.jsonlchat.R
 import com.yighy.jsonlchat.model.Message
 import com.yighy.jsonlchat.model.ScriptFailure
 import com.yighy.jsonlchat.model.newMessage
+import com.yighy.jsonlchat.model.newReaction
 import com.yighy.jsonlchat.script.TypingMonitor
 import com.yighy.jsonlchat.service.NotificationHelper
 import com.yighy.jsonlchat.ui.components.ChannelAvatar
@@ -58,6 +74,7 @@ import com.yighy.jsonlchat.ui.components.MorphingHero
 import com.yighy.jsonlchat.ui.components.describe
 import com.yighy.jsonlchat.ui.components.isSetupProblem
 import com.yighy.jsonlchat.ui.theme.spacing
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -88,6 +105,9 @@ fun ChatScreen(
     var senderOverride by rememberSaveable(channelUri) { mutableStateOf<String?>(null) }
     val sender = senderOverride ?: defaultUser
     var showSenderDialog by remember { mutableStateOf(false) }
+    var replyToId by rememberSaveable(channelUri) { mutableStateOf<String?>(null) }
+    val writing = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
     var isStarted by remember { mutableStateOf(false) }
 
     val answering by runner.answering.collectAsState()
@@ -134,6 +154,7 @@ fun ChatScreen(
     val shown = messages.orEmpty()
     // reverseLayout puts item 0 at the bottom, so the list is given newest first
     val items = remember(shown) { chatItemsOf(shown).asReversed() }
+    val byId = remember(shown) { shown.associateBy { it.id } }
     val announced = typing[TypingMonitor.keyOf(channelName)]
     // Dropped as soon as a message has come since: it was the one announced
     val lastIdThen = remember(announced, messages == null) { shown.lastOrNull()?.id }
@@ -154,16 +175,58 @@ fun ChatScreen(
     fun send() {
         val text = draft.trim()
         if (text.isEmpty()) return
+        val replyTo = replyToId?.takeIf { it in byId }
         draft = ""
+        replyToId = null
         scope.launch {
-            if (workspace.appendMessage(documentUri, newMessage(sender, text), settings.maxMessages.first())) {
+            if (workspace.appendMessage(documentUri, newMessage(sender, text, replyTo), settings.maxMessages.first())) {
                 settings.notifyFileChanged()
                 runner.onMessageSent(channelUri, channelName)
             } else {
                 // Given back, unless something else was typed meanwhile
-                if (draft.isEmpty()) draft = text
+                if (draft.isEmpty()) {
+                    draft = text
+                    replyToId = replyTo
+                }
                 Toast.makeText(context, R.string.send_failed, Toast.LENGTH_LONG).show()
             }
+        }
+    }
+
+    /** The same emoji again takes it back. */
+    fun react(message: Message, emoji: String) {
+        val before = message.reactions.find { it.user == sender }?.reaction
+        val now = if (emoji == before) "" else emoji
+        scope.launch {
+            if (workspace.appendReaction(documentUri, newReaction(sender, now, message.id))) {
+                settings.notifyFileChanged()
+                val isNews = now.isNotEmpty() && message.user != sender && message.id == shown.lastOrNull()?.id
+                if (isNews) runner.onReaction(channelUri, channelName)
+            } else {
+                Toast.makeText(context, R.string.send_failed, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun reply(message: Message) {
+        replyToId = message.id
+        writing.requestFocus()
+        keyboard?.show()
+    }
+
+    // The message one has just been taken to, lit for a moment
+    var found by remember(channelUri) { mutableStateOf<String?>(null) }
+
+    fun goTo(id: String) {
+        val index = items.indexOfFirst { it.key == id }
+        if (index < 0) return
+        scope.launch {
+            val before = listOf(failure != null, isAnswering).count { it }
+            // Towards the middle of the screen rather than at its very edge
+            listState.animateScrollToItem(index + before, -listState.layoutInfo.viewportSize.height / 3)
+            found = id
+            delay(FOUND_MS)
+            if (found == id) found = null
         }
     }
 
@@ -233,6 +296,12 @@ fun ChatScreen(
                                 isMe = item.message.user == defaultUser,
                                 showName = !item.message.user.equals(channelName, ignoreCase = true),
                                 arrived = arrived,
+                                quoted = item.message.replyTo?.let { byId[it] },
+                                mine = item.message.reactions.find { it.user == sender }?.reaction,
+                                isLit = item.message.id == found,
+                                onReact = { react(item.message, it) },
+                                onReply = { reply(item.message) },
+                                onQuoteClick = ::goTo,
                                 modifier = moving
                             )
                         }
@@ -255,13 +324,25 @@ fun ChatScreen(
                 }
             }
 
+            val quoted = replyToId?.let { byId[it] }
+            // Still shown while it leaves
+            var lastQuoted by remember { mutableStateOf(quoted) }
+            if (quoted != null) lastQuoted = quoted
+            AnimatedVisibility(
+                visible = quoted != null,
+                enter = expandVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeIn(),
+                exit = shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut()
+            ) {
+                lastQuoted?.let { ReplyingTo(it, onCancel = { replyToId = null }) }
+            }
             Composer(
                 value = draft,
                 onValueChange = {
                     draft = it
                     runner.postpone(channelUri)
                 },
-                onSend = ::send
+                onSend = ::send,
+                focusRequester = writing
             )
         }
     }
@@ -375,6 +456,8 @@ private fun ChatTopBar(
     )
 }
 
+private const val FOUND_MS = 1_200L
+
 private val RoundCorner = 22.dp
 private val TightCorner = 6.dp
 
@@ -394,6 +477,7 @@ private fun corner(tight: Boolean): Dp {
 /**
  * One message. The corners on its sender's side tighten between the bubbles of a run, so that a
  * burst reads as one block. A message in [arrived] grows out of the corner it is spoken from.
+ * A long press opens what one can do with it, a swipe replies to it.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -402,9 +486,18 @@ private fun MessageBubble(
     isMe: Boolean,
     showName: Boolean,
     arrived: MutableSet<String>,
+    quoted: Message?,
+    mine: String?,
+    isLit: Boolean,
+    onReact: (String) -> Unit,
+    onReply: () -> Unit,
+    onQuoteClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val message = bubble.message
+    var menuOpen by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    val openLabel = stringResource(R.string.react_or_reply)
     val entrance = remember { Animatable(if (message.id in arrived) 0f else 1f) }
     val spring = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     LaunchedEffect(Unit) {
@@ -416,51 +509,116 @@ private fun MessageBubble(
     val shape = if (isMe) RoundedCornerShape(RoundCorner, above, below, RoundCorner)
     else RoundedCornerShape(above, RoundCorner, RoundCorner, below)
 
+    val colors = MaterialTheme.colorScheme
+    val color by animateColorAsState(
+        targetValue = when {
+            isLit -> colors.tertiaryContainer
+            isMe -> colors.primary
+            else -> colors.surfaceContainerHigh
+        },
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "bubble"
+    )
+
+    SwipeToReply(onReply, modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = if (bubble.opensRun) MaterialTheme.spacing.medium else 2.dp)
+                .graphicsLayer {
+                    transformOrigin = TransformOrigin(if (isMe) 1f else 0f, 1f)
+                    scaleX = 0.4f + 0.6f * entrance.value
+                    scaleY = scaleX
+                    alpha = (entrance.value * 2).coerceIn(0f, 1f)
+                },
+            horizontalAlignment = if (isMe) Alignment.End else Alignment.Start
+        ) {
+            if (!isMe && showName && bubble.opensRun) {
+                Text(
+                    message.user,
+                    style = MaterialTheme.typography.labelMediumEmphasized,
+                    color = colors.primary,
+                    modifier = Modifier.padding(start = MaterialTheme.spacing.medium, bottom = 2.dp)
+                )
+            }
+            // Leaves the other side visible, so that one sees at a glance who is speaking
+            Box(modifier = Modifier.padding(start = if (isMe) 48.dp else 0.dp, end = if (isMe) 0.dp else 48.dp)) {
+                Surface(
+                    shape = shape,
+                    color = color,
+                    contentColor = when {
+                        isLit -> colors.onTertiaryContainer
+                        isMe -> colors.onPrimary
+                        else -> colors.onSurface
+                    },
+                    modifier = Modifier
+                        .widthIn(max = 560.dp)
+                        .pointerInput(Unit) {
+                            detectTapGestures(onLongPress = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                menuOpen = true
+                            })
+                        }
+                        .semantics {
+                            onLongClick(openLabel) {
+                                menuOpen = true
+                                true
+                            }
+                        }
+                ) {
+                    BubbleContent(bubble, quoted, onQuoteClick)
+                }
+                MessageMenu(
+                    expanded = menuOpen,
+                    reactions = message.reactions,
+                    mine = mine,
+                    onReact = {
+                        menuOpen = false
+                        onReact(it)
+                    },
+                    onReply = {
+                        menuOpen = false
+                        onReply()
+                    },
+                    onDismiss = { menuOpen = false }
+                )
+            }
+            ReactionChip(message.reactions, onClick = { menuOpen = true })
+        }
+    }
+}
+
+@Composable
+private fun BubbleContent(bubble: ChatItem.Bubble, quoted: Message?, onQuoteClick: (String) -> Unit) {
+    val message = bubble.message
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = if (bubble.opensRun) MaterialTheme.spacing.medium else 2.dp)
-            .graphicsLayer {
-                transformOrigin = TransformOrigin(if (isMe) 1f else 0f, 1f)
-                scaleX = 0.4f + 0.6f * entrance.value
-                scaleY = scaleX
-                alpha = (entrance.value * 2).coerceIn(0f, 1f)
-            },
-        horizontalAlignment = if (isMe) Alignment.End else Alignment.Start
+        modifier = Modifier
+            .padding(horizontal = MaterialTheme.spacing.large, vertical = 10.dp)
+            // So that the quote is as wide as the longer of the two
+            .then(if (quoted != null) Modifier.width(IntrinsicSize.Max) else Modifier)
     ) {
-        if (!isMe && showName && bubble.opensRun) {
-            Text(
-                message.user,
-                style = MaterialTheme.typography.labelMediumEmphasized,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = MaterialTheme.spacing.medium, bottom = 2.dp)
+        if (quoted != null) {
+            Quote(
+                quoted,
+                LocalContentColor.current.copy(alpha = 0.12f),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp, bottom = 6.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .clickable { onQuoteClick(quoted.id) }
             )
         }
-        Surface(
-            shape = shape,
-            color = if (isMe) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = if (isMe) MaterialTheme.colorScheme.onPrimary
-            else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier
-                // Leaves the other side visible, so that one sees at a glance who is speaking
-                .padding(start = if (isMe) 48.dp else 0.dp, end = if (isMe) 0.dp else 48.dp)
-                .widthIn(max = 560.dp)
-        ) {
-            Column(modifier = Modifier.padding(horizontal = MaterialTheme.spacing.large, vertical = 10.dp)) {
-                Text(message.message, style = MaterialTheme.typography.bodyLarge)
-                val time = remember(message.timestamp) { hourOf(message.timestamp) }
-                if (bubble.closesRun && time.isNotEmpty()) {
-                    Text(
-                        time,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = LocalContentColor.current.copy(alpha = 0.75f),
-                        modifier = Modifier
-                            .align(Alignment.End)
-                            .padding(top = 2.dp)
-                    )
-                }
-            }
+        Text(message.message, style = MaterialTheme.typography.bodyLarge)
+        val time = remember(message.timestamp) { hourOf(message.timestamp) }
+        if (bubble.closesRun && time.isNotEmpty()) {
+            Text(
+                time,
+                style = MaterialTheme.typography.labelSmall,
+                color = LocalContentColor.current.copy(alpha = 0.75f),
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .padding(top = 2.dp)
+            )
         }
     }
 }
@@ -585,7 +743,12 @@ private fun FailureCard(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Composer(value: String, onValueChange: (String) -> Unit, onSend: () -> Unit) {
+private fun Composer(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onSend: () -> Unit,
+    focusRequester: FocusRequester
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -606,7 +769,9 @@ private fun Composer(value: String, onValueChange: (String) -> Unit, onSend: () 
             ),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             maxLines = 5,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focusRequester)
         )
         val ready = value.isNotBlank()
         val scale by animateFloatAsState(

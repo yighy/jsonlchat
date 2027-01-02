@@ -85,6 +85,19 @@ class ScriptRunner(
         entry.job.join()
     }
 
+    /**
+     * To call once a reaction of the user to the last message is in the file. The script is told
+     * at once, as a thumbs up may be the answer to its question. But it owes nothing: no sign of
+     * writing is shown, and its silence is not a failure.
+     */
+    fun onReaction(channelUri: String, channelName: String) {
+        scope.launch {
+            val command = settings.scriptFor(channelUri).replyCommand
+            if (command.isBlank() || channelUri in _answering.value || channelUri in pending) return@launch
+            launcher.launch(command, ScriptRun(ScriptKind.REPLY, channelUri, channelName))
+        }
+    }
+
     /** The user is typing again: gives them the time to finish. */
     fun postpone(channelUri: String) {
         pending[channelUri]?.let { it.launchAt = launchTime(it.firstAt, now()) }

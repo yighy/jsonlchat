@@ -97,4 +97,8 @@
     <string name="copy_command">Copy</string>
     <string name="termux_test">Test</string>
     <string name="termux_test_ok">It works: Termux accepts the commands of this app.</string>
+    <string name="reply">Reply</string>
+    <string name="replying">Replying to</string>
+    <string name="reply_cancel">Cancel the reply</string>
+    <string name="react_or_reply">React or reply</string>
 </resources>
